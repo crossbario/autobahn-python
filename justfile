@@ -80,7 +80,7 @@ VENV_DIR := PROJECT_DIR / '.venvs'
 
 # Define a justfile-local variable for our environments.
 # PyPy publishes no Windows ARM64 interpreter, so win_arm64 is CPython-only.
-ENVS := if os() + "-" + arch() == "windows-aarch64" { 'cpy314 cpy313 cpy312 cpy311' } else { 'cpy314 cpy313 cpy312 cpy311 pypy311' }
+ENVS := if os() + "-" + arch() == "windows-aarch64" { 'cpy315 cpy314 cpy313 cpy312' } else { 'cpy315 cpy314 cpy313 cpy312 pypy312' }
 
 # Package version files, kept in sync (CalVer YY.M.PATCH[.devN], PEP 440).
 PY_VERSION_FILE := 'src/autobahn/_version.py'
@@ -96,12 +96,12 @@ _get-spec short_name:
     #!/usr/bin/env bash
     set -e
     case {{short_name}} in
+        cpy315)  echo "cpython-3.15{{PY_PLATFORM_SUFFIX}}";;  # cpython-3.15.1-linux-x86_64-gnu
         cpy314)  echo "cpython-3.14{{PY_PLATFORM_SUFFIX}}";;  # cpython-3.14.0b3-linux-x86_64-gnu
         cpy314t) echo "cpython-3.14t{{PY_PLATFORM_SUFFIX}}";; # CPython 3.14 free-threaded (no-GIL); reserved for #1875 Part 2
         cpy313)  echo "cpython-3.13{{PY_PLATFORM_SUFFIX}}";;  # cpython-3.13.5-linux-x86_64-gnu
         cpy312)  echo "cpython-3.12{{PY_PLATFORM_SUFFIX}}";;  # cpython-3.12.11-linux-x86_64-gnu
-        cpy311)  echo "cpython-3.11{{PY_PLATFORM_SUFFIX}}";;  # cpython-3.11.13-linux-x86_64-gnu
-        pypy311) echo "pypy-3.11.15";;  # PyPy 7.3.23 = last pp73 ABI; pinned on purpose (PyPy 8.0 = new pp80 ABI)
+        pypy312) echo "pypy-3.12.15";;  # PyPy 8.0.1 = pp80 ABI; pinned on purpose
         *)       echo "Unknown environment: {{short_name}}" >&2; exit 1;;
     esac
 
@@ -762,11 +762,9 @@ install-benchmark venv="": (create venv) (install venv)
         echo "   Current venv '${VENV_NAME}' has Python ${PY_VERSION}"
         echo ""
         echo "Supported venvs for benchmarking:"
-        echo "  - cpy311 (CPython 3.11)"
         echo "  - cpy312 (CPython 3.12)"
         echo "  - cpy313 (CPython 3.13)"
         echo "  - cpy314 (CPython 3.14)"
-        echo "  - pypy311 (PyPy 3.11)"
         exit 1
     fi
 
@@ -1341,7 +1339,7 @@ test-asyncio venv="" use_nvx="": (install-tools venv) (install-dev venv)
 # Run the import smoke test - imports core autobahn modules with crypto extras
 # present, guarding against import-time annotation regressions (e.g. #1878) that
 # only surface on CPython < 3.14, and checks that WebSocket-only imports load
-# neither FlatBuffers nor numpy (#1983). (usage: `just test-imports cpy311`)
+# neither FlatBuffers nor numpy (#1983). (usage: `just test-imports cpy312`)
 test-imports venv="": (install-tools venv) (install-dev venv)
     #!/usr/bin/env bash
     set -e
@@ -1360,7 +1358,7 @@ test-imports venv="": (install-tools venv) (install-dev venv)
 # allow (uv --resolution lowest-direct), in a separate '<venv>-lowest' venv. This
 # catches stale version floors in pyproject.toml - e.g. #1955, where
 # zope.interface>=5.2.0 was allowed but the code needed 6.2. Transitive
-# dependencies still resolve to their latest versions. (usage: `just test-imports-lowest cpy311`)
+# dependencies still resolve to their latest versions. (usage: `just test-imports-lowest cpy312`)
 test-imports-lowest venv="":
     #!/usr/bin/env bash
     set -e
@@ -1392,7 +1390,7 @@ test-imports-lowest venv="":
     echo "==> Running import smoke test in ${VENV_NAME}-lowest..."
     ${VENV_PYTHON} -m pytest -v src/autobahn/test/test_import_all.py
 
-# Run WAMP message serdes conformance tests (usage: `just test-serdes cpy311`)
+# Run WAMP message serdes conformance tests (usage: `just test-serdes cpy312`)
 test-serdes venv="": (install-tools venv) (install-dev venv)
     #!/usr/bin/env bash
     set -e
@@ -2335,7 +2333,7 @@ fix-audit-filenames:
 # -- WAMP Message Serialization Benchmarks
 # -----------------------------------------------------------------------------
 
-# Run a single WAMP serialization benchmark (usage: `just benchmark-serialization-run cpy311 cbor normal small 10`)
+# Run a single WAMP serialization benchmark (usage: `just benchmark-serialization-run cpy312 cbor normal small 10`)
 benchmark-serialization-run venv="" serializer="cbor" payload_mode="normal" payload_size="small" iterations="10": (install-benchmark venv)
     #!/usr/bin/env bash
     set -e
@@ -2379,7 +2377,7 @@ benchmark-serialization-run venv="" serializer="cbor" payload_mode="normal" payl
         --profile "build/profile_${SERIALIZER}_${PAYLOAD_MODE}_${PAYLOAD_SIZE}.dat" \
         --results build
 
-# Run full WAMP serialization benchmark suite across all serializers and payload configurations (usage: `just benchmark-serialization-suite cpy311`)
+# Run full WAMP serialization benchmark suite across all serializers and payload configurations (usage: `just benchmark-serialization-suite cpy312`)
 benchmark-serialization-suite venv="" iterations="10": (install-benchmark venv)
     #!/usr/bin/env bash
     set -e
@@ -2423,7 +2421,7 @@ benchmark-serialization-suite venv="" iterations="10": (install-benchmark venv)
     echo "    Results: examples/benchmarks/serialization/build/*.json"
     echo "    Profiles: examples/benchmarks/serialization/build/*.dat"
 
-# Generate HTML report from WAMP serialization benchmark results (usage: `just benchmark-serialization-report cpy311`)
+# Generate HTML report from WAMP serialization benchmark results (usage: `just benchmark-serialization-report cpy312`)
 benchmark-serialization-report venv="": (install-benchmark venv)
     #!/usr/bin/env bash
     set -e
@@ -2467,7 +2465,7 @@ benchmark-serialization-report venv="": (install-benchmark venv)
     echo "  python -m http.server 8000 -d examples/benchmarks/serialization/build"
     echo "  then visit http://localhost:8000"
 
-# Generate flamegraph SVGs from vmprof profile data (usage: `just benchmark-serialization-flamegraphs cpy311`)
+# Generate flamegraph SVGs from vmprof profile data (usage: `just benchmark-serialization-flamegraphs cpy312`)
 benchmark-serialization-flamegraphs venv="": (install-benchmark venv)
     #!/usr/bin/env bash
     set -e

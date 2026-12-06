@@ -58,7 +58,9 @@ FAKE_NUMPY_BROKEN = "raise ImportError('simulating a broken numpy install')\n"
 def _run_child(code: str, fake_numpy: str) -> subprocess.CompletedProcess:
     with tempfile.TemporaryDirectory() as tmpdir:
         os.mkdir(os.path.join(tmpdir, "numpy"))
-        with open(os.path.join(tmpdir, "numpy", "__init__.py"), "w") as f:
+        with open(
+            os.path.join(tmpdir, "numpy", "__init__.py"), "w", encoding="utf8"
+        ) as f:
             f.write(fake_numpy)
         # the child selects its txaio backend itself, as for a user who sets
         # neither USE_TWISTED nor USE_ASYNCIO

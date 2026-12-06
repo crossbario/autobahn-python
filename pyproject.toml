@@ -4,10 +4,10 @@ build-backend = "hatchling.build"
 
 [project]
 name = "autobahn"
-version = "26.11.2"
+version = "26.12.1.dev1"
 description = "WebSocket client & server library, WAMP real-time framework"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 license = "MIT"
 # Twine 6.2 validator (via pkginfo) still flags license-files as "unrecognized or malformed",
 # because it only understands the old-style License: field (Core Metadata 2.3).
@@ -25,10 +25,10 @@ classifiers = [
     "Operating System :: OS Independent",
     "Programming Language :: Python",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Programming Language :: Python :: Implementation :: CPython",
     "Programming Language :: Python :: Implementation :: PyPy",
     "Topic :: Internet",
@@ -49,8 +49,9 @@ dependencies = [
     # defensible security floor in 2026: CVE-2026-26007 (High, SECT subgroup) is
     # fixed in 46.0.5, CVE-2026-39892 (buffer overflow) in 46.0.7, and the PKCS#7
     # Bleichenbacher oracle only in 50.0.0. >=50 clears all three while keeping the
-    # PyPy-aarch64 wheels (50.0.1 is what resolves today). See #1947.
-    "cryptography>=50",
+    # PyPy-aarch64 wheels. See #1947. 51.0.0 adds PyPy 3.12 (pp80) Linux wheels and 51.0.1
+    # fixes its Fernet regressions, so >=51.0.1 resolves to a wheel on every target (#1963).
+    "cryptography>=51.0.1",
     "cffi>=2.0.0",  # Required for NVX native extensions; works on both CPython and PyPy
     "hyperlink>=21.0.0",
     "importlib-resources>=5.0.0; python_version < '3.10'",
