@@ -5,6 +5,22 @@
 Changelog
 =========
 
+26.12.1
+-------
+
+**Python Support**
+
+* Python 3.12 is now the minimum (``requires-python = ">=3.12"``): CPython 3.11 (``cpy311``) and PyPy 3.11 (``pypy311``, ``pp73`` ABI) are dropped, and 26.11.2 is the last release that supports them. pip and uv on Python 3.11 resolve to ``autobahn==26.11.2`` automatically; pin it explicitly to stay on that line (#1963)
+
+**Dependencies**
+
+* Require ``cryptography>=51.0.1``, which ships wheels for every supported interpreter, including PyPy 3.12 (#1963)
+
+**Build & CI/CD**
+
+* Add CPython 3.15 (``cpy315``) and PyPy 3.12 (``pypy312``, PyPy 8.0, ``pp80`` ABI) to the build, test and release matrix, with NVX wheels for both. The WebSocket conformance tests run on ``cpy312``, ``cpy315`` and ``pypy312`` (#1963)
+* Open text files with an explicit ``encoding="utf8"``, so reading and writing them does not change with PEP 686 (UTF-8 mode by default on CPython 3.15) (#1963)
+
 26.11.2
 -------
 

@@ -21,7 +21,7 @@ In addition to what CONTRIBUTING.md asks for, please include:
 
 Development is driven by [`just`](https://github.com/casey/just) and [`uv`](https://github.com/astral-sh/uv);
 run `just` to list all recipes. Every recipe takes the name of a managed virtual environment:
-`cpy314`, `cpy313`, `cpy312`, `cpy311` (CPython) or `pypy311` (PyPy).
+`cpy315`, `cpy314`, `cpy313`, `cpy312` (CPython) or `pypy312` (PyPy).
 
 ```bash
 git clone https://github.com/crossbario/autobahn-python.git
@@ -37,14 +37,14 @@ just install-dev cpy314     # editable install with run-time and development dep
 just test cpy314            # Twisted (trial) and asyncio (pytest)
 just test-twisted cpy314
 just test-asyncio cpy314
-just test pypy311           # the same on PyPy
+just test pypy312           # the same on PyPy
 just check cpy314           # formatting, typing, coverage, serializers, compressors
 ```
 
 The NVX native acceleration can be switched per run: `just test cpy314 1` (with) and
 `just test cpy314 0` (without).
 
-**Supported runtimes:** CPython 3.11–3.14 and PyPy 3.11, on both **Twisted and asyncio**. Changes
+**Supported runtimes:** CPython 3.12–3.15 and PyPy 3.12, on both **Twisted and asyncio**. Changes
 must work on both frameworks. Use [txaio](https://github.com/crossbario/txaio) for
 framework-agnostic code, and don't break compatibility with either.
 

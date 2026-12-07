@@ -11,7 +11,7 @@ Requirements
 * `Twisted`_
 * `asyncio`_
 
-|ab| requires Python 3.11 or later. You will need at least one of the
+|ab| requires Python 3.12 or later. You will need at least one of the
 networking frameworks above.
 
 .. note::
@@ -34,11 +34,11 @@ Here are the configurations supported by |ab|:
      - Twisted
      - asyncio
      - Notes
-   * - CPython 3.11, 3.12, 3.13, and 3.14
+   * - CPython 3.12, 3.13, 3.14, and 3.15
      - yes
      - yes
      - Pre-built wheels are published for supported platforms.
-   * - PyPy 3.11
+   * - PyPy 3.12
      - yes
      - yes
      - Pre-built wheels are published for supported platforms.
@@ -90,7 +90,7 @@ using `Pip <http://www.pip-installer.org/en/latest/installing.html>`_:
 This is the recommended installation method. Pip will select a
 pre-built wheel when one matches your Python implementation, Python
 version, operating system, and CPU architecture. Current releases publish
-wheels for CPython 3.11 through 3.14 and PyPy 3.11 across the supported
+wheels for CPython 3.12 through 3.15 and PyPy 3.12 across the supported
 Linux, macOS, and Windows targets documented in :doc:`wheels-inventory`.
 
 You can also specify *install variants* (see below). E.g. to install Twisted automatically as a dependency
@@ -170,7 +170,7 @@ Windows Installation
 
 For convenience, here are minimal instructions to install both Python and Autobahn/Twisted on Windows:
 
-1. Go to the `Python web site <https://www.python.org/downloads/>`_ and install a supported 64-bit Python 3.11 or later release.
+1. Go to the `Python web site <https://www.python.org/downloads/>`_ and install a supported 64-bit Python 3.12 or later release.
 2. Ensure Python and ``Scripts`` are available on your ``PATH``.
 3. Download the `Pip install script <https://bootstrap.pypa.io/get-pip.py>`_ and double click it (or run ``python get-pip.py`` from a command shell)
 4. Open a command shell and run ``python -m pip install "autobahn[twisted]"``.

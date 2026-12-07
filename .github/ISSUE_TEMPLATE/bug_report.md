@@ -31,7 +31,7 @@ assignees: ''
 
 - **Package**: [e.g., autobahn-python, crossbar, txaio]
 - **Version**: [e.g., 25.11.1]
-- **Python Version**: [e.g., CPython 3.12, PyPy 3.11]
+- **Python Version**: [e.g., CPython 3.12, PyPy 3.12]
 - **Operating System**: [e.g., Ubuntu 24.04, macOS 14, Windows 11]
 - **Framework**: [e.g., Twisted 24.7.0, asyncio]
 

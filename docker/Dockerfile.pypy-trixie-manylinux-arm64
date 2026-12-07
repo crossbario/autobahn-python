@@ -1,6 +1,6 @@
-# PyPy 3.11 on Debian 13 (Trixie) - manylinux_2_38_aarch64 compatible
+# PyPy 3.12 on Debian 13 (Trixie) - manylinux_2_38_aarch64 compatible
 # Multi-arch support: linux/amd64, linux/arm64/v8
-FROM pypy:3.11-trixie
+FROM pypy:3.12-8.0.1-trixie
 
 LABEL maintainer="The Crossbar.io Project <support@crossbario.com>"
 LABEL manylinux.tag="manylinux_2_38_aarch64"

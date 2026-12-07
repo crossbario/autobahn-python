@@ -4,7 +4,7 @@
 set -e
 
 BUILD_DIR="${1:-build}"
-VENV_PYTHON="${2:-.venvs/cpy311/bin/python3}"
+VENV_PYTHON="${2:-.venvs/cpy312/bin/python3}"
 
 echo "=============================================="
 echo "Generating flamegraph SVGs from vmprof profiles"

@@ -148,7 +148,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-env: [cpy314, cpy313, cpy312, cpy311, pypy311]
+        python-env: [cpy315, cpy314, cpy313, cpy312, pypy312]
 
     steps:
       - name: Checkout code
@@ -220,7 +220,7 @@ jobs:
 
     strategy:
       matrix:
-        python-env: [cpy314, cpy311, pypy311]
+        python-env: [cpy315, cpy314, cpy312, pypy312]
 
     steps:
       - name: Checkout code
@@ -315,7 +315,7 @@ jobs:
     # (via install-dev -> autobahn[all]) so the cryptosign code paths run.
     strategy:
       matrix:
-        python-env: [cpy314, cpy313, cpy312, cpy311, pypy311]
+        python-env: [cpy315, cpy314, cpy313, cpy312, pypy312]
 
     steps:
       - name: Checkout code
@@ -383,7 +383,7 @@ jobs:
     # zope.interface>=5.2.0 was allowed but the code needed 6.2 on CPython < 3.14.
     strategy:
       matrix:
-        python-env: [cpy311, pypy311]
+        python-env: [cpy312, pypy312]
 
     steps:
       - name: Checkout code
@@ -607,7 +607,7 @@ jobs:
 
     strategy:
       matrix:
-        python-env: [cpy314, cpy311, pypy311]
+        python-env: [cpy314, cpy312, pypy312]
 
     steps:
       - name: Checkout code
@@ -772,7 +772,7 @@ jobs:
 
     strategy:
       matrix:
-        python-env: [cpy314, cpy311, pypy311]
+        python-env: [cpy314, cpy312, pypy312]
 
     steps:
       - name: Checkout code
