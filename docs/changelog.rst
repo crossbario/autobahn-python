@@ -20,7 +20,7 @@ Changelog
 
 * Add CPython 3.15 (``cpy315``) and PyPy 3.12 (``pypy312``, PyPy 8.0, ``pp80`` ABI) to the build, test and release matrix, with NVX wheels for both. The WebSocket conformance tests run on ``cpy312``, ``cpy315`` and ``pypy312`` (#1963)
 * Open text files with an explicit ``encoding="utf8"``, so reading and writing them does not change with PEP 686 (UTF-8 mode by default on CPython 3.15) (#1963)
-* ``just build pypy312`` fails unless the interpreter has the ``pypy312_pp80`` ABI, so a PyPy 8.1 (``pp81``) interpreter cannot build and publish ``pp81`` wheels; cryptography ships PyPy 3.12 wheels for ``pp80`` only (#2092)
+* The ``pypy312`` venv uses the manylinux image's PyPy 8.0 (``pp80``) interpreter, which the image ships next to PyPy 8.1 (``pp81``), and ``just build pypy312`` fails before installing anything unless the interpreter has the ``pypy312_pp80`` ABI; cryptography ships PyPy 3.12 wheels for ``pp80`` only (#2092)
 * ``just memory-footprint`` measures PyPy 3.12 (``pypy312``) instead of PyPy 3.11 (#2092)
 
 **Documentation**

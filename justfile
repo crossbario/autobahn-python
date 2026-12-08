@@ -364,6 +364,13 @@ create venv="":
             CREATE_PATH="$(printf '%s' "${PATH}" | tr ':' '\n' | grep -vE '/opt/python/[^/]*t/bin$' | paste -sd: -)"
         fi
 
+        # manylinux images ship PyPy 8.1 (pp81) ahead of PyPy 8.0 (pp80) on PATH, and both are
+        # Python 3.12.15; use the pp80 one, since cryptography ships PyPy 3.12 wheels for pp80
+        # only (#2092). No-op off manylinux.
+        if [[ "${VENV_NAME}" == pypy312 && -x /opt/python/pp312-pypy312_pp80/bin/python ]]; then
+            PYTHON_SPEC=/opt/python/pp312-pypy312_pp80/bin/python
+        fi
+
         echo "==> Creating Python virtual environment '${VENV_NAME}' using ${PYTHON_SPEC} in ${VENV_PATH}..."
         mkdir -p "{{ VENV_DIR }}"
         PATH="${CREATE_PATH}" uv venv --seed --python "${PYTHON_SPEC}" "${VENV_PATH}"
@@ -712,6 +719,10 @@ install-build-tools venv="": (create venv)
     # install a prebuilt wheel for newer platform tags (e.g. PyPy-aarch64 /
     # manylinux_2_34) instead of source-compiling under QEMU emulation. See #1947.
     ${VENV_PYTHON} -m pip install -U pip packaging
+
+    # Fail fast if the interpreter ABI doesn't match the env (autobahn #1875 / zlmdb #124,
+    # #2092), before installing anything that might be compiled for that wrong ABI.
+    just _check-venv-abi "${VENV_NAME}"
 
     ${VENV_PYTHON} -m pip install -e .[build-tools]
 
@@ -1862,10 +1873,6 @@ build venv="": (install-build-tools venv)
     fi
     VENV_PATH="{{ VENV_DIR }}/${VENV_NAME}"
     VENV_PYTHON=$(just --quiet _get-venv-python "${VENV_NAME}")
-
-    # Fail fast if the interpreter ABI doesn't match the env (autobahn #1875 / zlmdb #124):
-    # prevents publishing e.g. a free-threaded cp314t wheel in the GIL cp314 slot.
-    just _check-venv-abi "${VENV_NAME}"
 
     echo "==> Building wheel package..."
 
