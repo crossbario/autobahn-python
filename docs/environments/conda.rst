@@ -54,7 +54,7 @@ The **officially supported** approach is to use ``pip`` within a Conda environme
 .. code-block:: bash
 
     # Create a new Conda environment
-    conda create -n myproject python=3.11
+    conda create -n myproject python=3.12
 
     # Activate the environment
     conda activate myproject
@@ -337,7 +337,7 @@ Compatibility Matrix
 
 Autobahn works with:
 
-* **Python:** 3.9, 3.10, 3.11, 3.12, 3.13, PyPy 7.3+
+* **Python:** CPython 3.12, 3.13, 3.14, and 3.15; PyPy 3.12
 * **Operating Systems:** Linux, macOS, Windows, BSD
 * **Event Loops:** asyncio (stdlib), Twisted
 * **Package Managers:** pip, conda, poetry, pipenv

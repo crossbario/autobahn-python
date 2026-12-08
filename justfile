@@ -105,7 +105,7 @@ _get-spec short_name:
         *)       echo "Unknown environment: {{short_name}}" >&2; exit 1;;
     esac
 
-# Assert the venv interpreter's ABI (GIL vs free-threaded) matches the env name, so a wheel
+# Assert the venv interpreter's ABI (GIL vs free-threaded; the pp ABI on PyPy) matches the env name, so a wheel
 # is never published with the wrong ABI tag -- e.g. a free-threaded cp314t wheel in the GIL
 # cp314 slot, which shipped on aarch64 in 26.6.1 when an older uv resolved `cpython-3.14` to
 # the free-threaded interpreter (autobahn #1875 / zlmdb #124). The wheel ABI tag is fixed by
@@ -116,7 +116,15 @@ _check-venv-abi venv:
     VENV_NAME="{{ venv }}"
     VENV_PYTHON=$(just --quiet _get-venv-python "${VENV_NAME}")
     case "${VENV_NAME}" in
-        pypy*)  echo "==> ABI check skipped for '${VENV_NAME}' (PyPy)"; exit 0 ;;
+        pypy312)
+            # cryptography ships PyPy 3.12 wheels for pp80 only, so a PyPy 8.1 (pp81)
+            # interpreter would build it from source and publish pp81 wheels (#2092).
+            ACTUAL_ABI=$(${VENV_PYTHON} -c "from packaging.tags import sys_tags; print(next(iter(sys_tags())).abi)")
+            if [ "${ACTUAL_ABI}" != "pypy312_pp80" ]; then
+                echo "ERROR: interpreter ABI mismatch for '${VENV_NAME}': ${ACTUAL_ABI}, expected pypy312_pp80 (PyPy 8.0). Aborting." >&2
+                exit 1
+            fi
+            echo "==> ABI check OK: '${VENV_NAME}' interpreter ABI ${ACTUAL_ABI}"; exit 0 ;;
         *t)     EXPECT_FT=1 ;;   # e.g. cpy314t -> free-threaded (no-GIL)
         *)      EXPECT_FT=0 ;;   # e.g. cpy314  -> GIL
     esac
@@ -354,6 +362,13 @@ create venv="":
         CREATE_PATH="${PATH}"
         if [[ "${VENV_NAME}" != *t ]]; then
             CREATE_PATH="$(printf '%s' "${PATH}" | tr ':' '\n' | grep -vE '/opt/python/[^/]*t/bin$' | paste -sd: -)"
+        fi
+
+        # manylinux images ship PyPy 8.1 (pp81) ahead of PyPy 8.0 (pp80) on PATH, and both are
+        # Python 3.12.15; use the pp80 one, since cryptography ships PyPy 3.12 wheels for pp80
+        # only (#2092). No-op off manylinux.
+        if [[ "${VENV_NAME}" == pypy312 && -x /opt/python/pp312-pypy312_pp80/bin/python ]]; then
+            PYTHON_SPEC=/opt/python/pp312-pypy312_pp80/bin/python
         fi
 
         echo "==> Creating Python virtual environment '${VENV_NAME}' using ${PYTHON_SPEC} in ${VENV_PATH}..."
@@ -705,6 +720,10 @@ install-build-tools venv="": (create venv)
     # manylinux_2_34) instead of source-compiling under QEMU emulation. See #1947.
     ${VENV_PYTHON} -m pip install -U pip packaging
 
+    # Fail fast if the interpreter ABI doesn't match the env (autobahn #1875 / zlmdb #124,
+    # #2092), before installing anything that might be compiled for that wrong ABI.
+    just _check-venv-abi "${VENV_NAME}"
+
     ${VENV_PYTHON} -m pip install -e .[build-tools]
 
 # Install the development tools for this Package in a single environment (usage: `just install-tools cpy314`)
@@ -739,7 +758,7 @@ install-tools-all:
         just install-tools ${venv}
     done
 
-# Install benchmark dependencies (Python 3.11+ only - vmprof requires binary wheels)
+# Install benchmark dependencies (Python 3.12+ only - vmprof requires binary wheels)
 install-benchmark venv="": (create venv) (install venv)
     #!/usr/bin/env bash
     set -e
@@ -752,13 +771,13 @@ install-benchmark venv="": (create venv) (install venv)
     VENV_PATH="{{ VENV_DIR }}/${VENV_NAME}"
     VENV_PYTHON=$(just --quiet _get-venv-python "${VENV_NAME}")
 
-    # Check Python version is 3.11+
+    # Check Python version is 3.12+
     PY_VERSION=$(${VENV_PYTHON} -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')")
     PY_MAJOR=$(echo ${PY_VERSION} | cut -d. -f1)
     PY_MINOR=$(echo ${PY_VERSION} | cut -d. -f2)
 
-    if [ "${PY_MAJOR}" -lt 3 ] || ([ "${PY_MAJOR}" -eq 3 ] && [ "${PY_MINOR}" -lt 11 ]); then
-        echo "❌ ERROR: Benchmarking requires Python 3.11+ (vmprof binary wheels)"
+    if [ "${PY_MAJOR}" -lt 3 ] || ([ "${PY_MAJOR}" -eq 3 ] && [ "${PY_MINOR}" -lt 12 ]); then
+        echo "❌ ERROR: Benchmarking requires Python 3.12+ (vmprof binary wheels)"
         echo "   Current venv '${VENV_NAME}' has Python ${PY_VERSION}"
         echo ""
         echo "Supported venvs for benchmarking:"
@@ -1854,10 +1873,6 @@ build venv="": (install-build-tools venv)
     fi
     VENV_PATH="{{ VENV_DIR }}/${VENV_NAME}"
     VENV_PYTHON=$(just --quiet _get-venv-python "${VENV_NAME}")
-
-    # Fail fast if the interpreter ABI doesn't match the env (autobahn #1875 / zlmdb #124):
-    # prevents publishing e.g. a free-threaded cp314t wheel in the GIL cp314 slot.
-    just _check-venv-abi "${VENV_NAME}"
 
     echo "==> Building wheel package..."
 

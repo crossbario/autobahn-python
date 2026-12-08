@@ -122,7 +122,7 @@ regenerate the tables on this page:
 .. code-block:: console
 
     just memory-footprint cpy314
-    just memory-footprint pypy311
+    just memory-footprint pypy312
 
 ``measure.py`` alone measures the venv it runs in, e.g. for your own environment:
 

@@ -31,7 +31,7 @@
 #
 # usage: scripts/memory-footprint/run.sh <env> [<local-label>]
 #
-#   env          cpy314 | pypy311 (same interpreters as the justfile)
+#   env          cpy314 | pypy312 (same interpreters as the justfile)
 #   local-label  column label for this working tree (default: the current git branch)
 #
 # Variants measured:
@@ -39,13 +39,14 @@
 #   26.7.1       latest release, with the vendored FlatBuffers runtime (from PyPI)
 #   <local>      this working tree
 #
-# Every venv gets numpy installed (on PyPy numpy<2.5: 2.5 ships no PyPy wheels), so
-# the tables show whether autobahn loads it. crossbar is measured in a separate venv
-# (crossbar 26.7.1 from PyPI), and not for 25.10.2, which no crossbar release supports.
+# Every venv gets numpy installed (on PyPy numpy<2.5, built from source: no numpy
+# release ships PyPy 3.12 wheels), so the tables show whether autobahn loads it.
+# crossbar is measured in a separate venv (crossbar 26.7.1 from PyPI), and not for
+# 25.10.2, which no crossbar release supports.
 
 set -euo pipefail
 
-ENV_NAME="${1:?usage: run.sh <cpy314|pypy311> [<local-label>]}"
+ENV_NAME="${1:?usage: run.sh <cpy314|pypy312> [<local-label>]}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "${HERE}/../.." && pwd)"
 LOCAL_LABEL="${2:-$(git -C "${REPO}" rev-parse --abbrev-ref HEAD)}"
@@ -54,7 +55,7 @@ CROSSBAR_VERSION="26.7.1"
 
 case "${ENV_NAME}" in
     cpy314)  PYTHON_SPEC="cpython-3.14"; NUMPY="numpy" ;;
-    pypy311) PYTHON_SPEC="pypy-3.11.15"; NUMPY="numpy<2.5" ;;
+    pypy312) PYTHON_SPEC="pypy-3.12.15"; NUMPY="numpy<2.5" ;;
     *)       echo "unknown env: ${ENV_NAME}" >&2; exit 1 ;;
 esac
 
