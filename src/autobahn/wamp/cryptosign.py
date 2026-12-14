@@ -32,6 +32,7 @@
 from __future__ import annotations
 
 import binascii
+import hashlib
 import os
 import struct
 from binascii import a2b_hex, b2a_hex
@@ -54,12 +55,23 @@ __all__ = [
 try:
     # try to import everything we need for WAMP-cryptosign
     from nacl import bindings, encoding, signing
+    from nacl.exceptions import BadSignatureError
     from nacl.signing import SignedMessage
 except ImportError:
     HAS_CRYPTOSIGN = False
 else:
     HAS_CRYPTOSIGN = True
     __all__.append("CryptosignKey")
+    __all__.extend(
+        [
+            "CRYPTOSIGN2_LABEL_CLIENT",
+            "CRYPTOSIGN2_LABEL_ROUTER",
+            "cryptosign2_build_transcript",
+            "cryptosign2_digest",
+            "cryptosign2_sign",
+            "cryptosign2_verify",
+        ]
+    )
 
 
 def _unpack(keydata):
@@ -473,6 +485,151 @@ if HAS_CRYPTOSIGN:
 
         return d2
 
+    # ------------------------------------------------------------------------
+    # WAMP-Cryptosign2 (authmethod "cryptosign2")
+    #
+    # Replaces the legacy cryptosign construction (XOR channel binding + node-key
+    # signing oracle + no domain separation; see GHSA-c6c2-36h5-gwm3 /
+    # wamp-proto#585) with: each party signs a DOMAIN-SEPARATED SHA-256 hash of a
+    # length-prefixed, co-determined transcript, using PLAIN Ed25519.
+    #
+    # Internal design contract: autobahn#2096 / crossbar#2431.
+    # ------------------------------------------------------------------------
+
+    # Per-direction domain-separation labels (field 0 of the transcript). WAMP-URI
+    # style (lowercase, no whitespace); the label also carries method + version.
+    # PROVISIONAL (finalize with the field set before release, autobahn#2096).
+    CRYPTOSIGN2_LABEL_CLIENT = "wamp.auth.cryptosign2.sig.client"
+    CRYPTOSIGN2_LABEL_ROUTER = "wamp.auth.cryptosign2.sig.router"
+
+    # fixed WAMP-cryptosign value sizes (bytes)
+    _CRYPTOSIGN2_NONCE_BYTES = 32
+    _CRYPTOSIGN2_PUBKEY_BYTES = 32
+    _CRYPTOSIGN2_CHANNEL_ID_BYTES = 32
+
+    def _cryptosign2_field(value: str | bytes | None) -> bytes:
+        """
+        Encode one transcript field as ``uint16_be(len) || value`` (network byte
+        order length prefix). ``str`` values are UTF-8 encoded; ``None`` encodes as a
+        zero-length field (prefix ``0x0000``, no value bytes). This fixed framing is
+        what makes the transcript injective.
+        """
+        if value is None:
+            raw = b""
+        elif isinstance(value, str):
+            raw = value.encode("utf8")
+        elif isinstance(value, (bytes, bytearray)):
+            raw = bytes(value)
+        else:
+            raise TypeError(f"invalid transcript field type {type(value)}")
+        if len(raw) >= 65536:
+            raise ValueError(
+                f"transcript field too long ({len(raw)} bytes, must be < 65536)"
+            )
+        return struct.pack("!H", len(raw)) + raw
+
+    def cryptosign2_build_transcript(
+        label: str,
+        *,
+        channel_binding: str | None,
+        channel_id: bytes | None,
+        pubkey_router: bytes,
+        pubkey_client: bytes,
+        nonce_router: bytes,
+        nonce_client: bytes,
+        authmethod: str = "cryptosign2",
+        realm: str | None = None,
+        authid: str | None = None,
+        authrole: str | None = None,
+    ) -> bytes:
+        """
+        Build the WAMP-cryptosign2 transcript ``T``: an injective, length-prefixed
+        byte string (each field ``uint16_be(len) || value``, fixed count and order;
+        ``label`` is field 0 and provides domain separation).
+
+        .. warning::
+            **PROVISIONAL FIELD SET.** The exact field set/order is pinned before
+            release (autobahn#2096). The *encoding* (length-prefix framing) is
+            frozen; only *which* fields are included may still change. This function
+            is the single source of truth for the transcript - keep it that way.
+        """
+        # coupling invariant (D9/§4.2): the channel-binding TYPE and the channel_id
+        # are bound together - both present, or both absent. A half-null pair is
+        # malformed (it would otherwise be a silent downgrade seam).
+        if bool(channel_binding) != bool(channel_id):
+            raise ValueError(
+                "channel_binding type and channel_id must be both present or both absent"
+            )
+        # fixed-length binary fields must match their exact sizes
+        for _name, _val, _size in (
+            ("pubkey_router", pubkey_router, _CRYPTOSIGN2_PUBKEY_BYTES),
+            ("pubkey_client", pubkey_client, _CRYPTOSIGN2_PUBKEY_BYTES),
+            ("nonce_router", nonce_router, _CRYPTOSIGN2_NONCE_BYTES),
+            ("nonce_client", nonce_client, _CRYPTOSIGN2_NONCE_BYTES),
+        ):
+            if not isinstance(_val, (bytes, bytearray)) or len(_val) != _size:
+                raise ValueError(f"{_name} must be exactly {_size} bytes")
+        if channel_id is not None and len(channel_id) != _CRYPTOSIGN2_CHANNEL_ID_BYTES:
+            raise ValueError(
+                f"channel_id must be exactly {_CRYPTOSIGN2_CHANNEL_ID_BYTES} bytes"
+            )
+
+        # fixed field order; field 0 = label (domain separation + method/version)
+        fields: tuple[str | bytes | None, ...] = (
+            label,  # 0
+            authmethod,  # 1
+            channel_binding,  # 2  (coupled with channel_id)
+            channel_id,  # 3
+            pubkey_router,  # 4
+            pubkey_client,  # 5
+            nonce_router,  # 6
+            nonce_client,  # 7
+            realm,  # 8  (optional: client-bound requested value)
+            authid,  # 9  (optional)
+            authrole,  # 10 (optional)
+        )
+        return b"".join(_cryptosign2_field(f) for f in fields)
+
+    def cryptosign2_digest(label: str, **transcript) -> bytes:
+        """
+        Compute ``SHA256(T)`` - the 32-byte message that is signed with plain
+        Ed25519. Separated out so a security-module / async signer can sign the
+        digest without re-deriving the transcript. ``**transcript`` is forwarded to
+        :func:`cryptosign2_build_transcript`.
+        """
+        return hashlib.sha256(
+            cryptosign2_build_transcript(label, **transcript)
+        ).digest()
+
+    def cryptosign2_sign(
+        signing_key: "signing.SigningKey", label: str, **transcript
+    ) -> bytes:
+        """
+        Compute a WAMP-cryptosign2 signature ``Ed25519(SHA256(T))`` (PLAIN Ed25519,
+        NOT Ed25519ph) with an in-process NaCl signing key; return the 64-byte
+        detached signature. ``**transcript`` is forwarded to
+        :func:`cryptosign2_build_transcript`.
+        """
+        return signing_key.sign(cryptosign2_digest(label, **transcript)).signature
+
+    def cryptosign2_verify(
+        verify_key: "signing.VerifyKey", signature: bytes, label: str, **transcript
+    ) -> bool:
+        """
+        Verify a 64-byte WAMP-cryptosign2 detached signature over ``SHA256(T)``.
+        Returns ``True`` on success, ``False`` on a bad/ill-formed signature. Raises
+        on a malformed transcript (e.g. the channel-binding coupling invariant), so
+        caller bugs surface rather than silently failing closed.
+        """
+        if not isinstance(signature, (bytes, bytearray)) or len(signature) != 64:
+            return False
+        digest = cryptosign2_digest(label, **transcript)
+        try:
+            verify_key.verify(digest, bytes(signature))
+        except BadSignatureError:
+            return False
+        return True
+
     class CryptosignKey:
         """
         A cryptosign private key for signing, and hence usable for authentication or a
@@ -598,28 +755,20 @@ if HAS_CRYPTOSIGN:
                 raise ValueError(f"invalid type {type(comment)} for comment")
 
             if type(pubkey) != bytes:
-                raise ValueError(
-                    f"invalid key type {type(pubkey)} (expected binary)"
-                )
+                raise ValueError(f"invalid key type {type(pubkey)} (expected binary)")
 
             if len(pubkey) != 32:
-                raise ValueError(
-                    f"invalid key length {len(pubkey)} (expected 32)"
-                )
+                raise ValueError(f"invalid key length {len(pubkey)} (expected 32)")
 
             return cls(key=signing.VerifyKey(pubkey), can_sign=False, comment=comment)
 
         @classmethod
-        def from_bytes(
-            cls, key: bytes, comment: str | None = None
-        ) -> "CryptosignKey":
+        def from_bytes(cls, key: bytes, comment: str | None = None) -> "CryptosignKey":
             if not (comment is None or type(comment) == str):
                 raise ValueError(f"invalid type {type(comment)} for comment")
 
             if type(key) != bytes:
-                raise ValueError(
-                    f"invalid key type {type(key)} (expected binary)"
-                )
+                raise ValueError(f"invalid key type {type(key)} (expected binary)")
 
             if len(key) != 32:
                 raise ValueError(f"invalid key length {len(key)} (expected 32)")
@@ -957,13 +1106,9 @@ if HAS_CRYPTOSIGN:
             challenge = data.get("challenge", None)
             if challenge is not None:
                 if type(challenge) != str:
-                    raise ValueError(
-                        f"invalid type {type(challenge)} for challenge"
-                    )
+                    raise ValueError(f"invalid type {type(challenge)} for challenge")
                 if len(challenge) != 32 * 2:
-                    raise ValueError(
-                        f"invalid length {len(challenge)} of challenge"
-                    )
+                    raise ValueError(f"invalid length {len(challenge)} of challenge")
                 obj._challenge = a2b_hex(challenge)
 
             channel_binding = data.get("channel_binding", None)
@@ -981,13 +1126,9 @@ if HAS_CRYPTOSIGN:
             channel_id = data.get("channel_id", None)
             if channel_id is not None:
                 if type(channel_id) != str:
-                    raise ValueError(
-                        f"invalid type {type(channel_id)} for channel_id"
-                    )
+                    raise ValueError(f"invalid type {type(channel_id)} for channel_id")
                 if len(channel_id) != 32 * 2:
-                    raise ValueError(
-                        f"invalid length {len(channel_id)} of channel_id"
-                    )
+                    raise ValueError(f"invalid length {len(channel_id)} of channel_id")
                 obj._channel_id = a2b_hex(channel_id)
 
             trustroot = data.get("trustroot", None)
@@ -1072,13 +1213,9 @@ if HAS_CRYPTOSIGN:
             signature = data.get("signature", None)
             if signature is not None:
                 if type(signature) != str:
-                    raise ValueError(
-                        f"invalid type {type(signature)} for signature"
-                    )
+                    raise ValueError(f"invalid type {type(signature)} for signature")
                 if len(signature) != 65 * 2:
-                    raise ValueError(
-                        f"invalid length {len(signature)} of signature"
-                    )
+                    raise ValueError(f"invalid length {len(signature)} of signature")
                 obj._signature = a2b_hex(signature)
 
             return obj
