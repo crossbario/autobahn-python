@@ -497,8 +497,10 @@ if HAS_CRYPTOSIGN:
     # ------------------------------------------------------------------------
 
     # Per-direction domain-separation labels (field 0 of the transcript). WAMP-URI
-    # style (lowercase, no whitespace); the label also carries method + version.
-    # PROVISIONAL (finalize with the field set before release, autobahn#2096).
+    # style (lowercase, no whitespace); the label also carries method + version
+    # (the method name "cryptosign2" IS the version - changing the transcript is a
+    # new method, cryptosign3). FROZEN for cryptosign2 / 26.12.1 (maintainer
+    # decision D-T3, 2026-12-15).
     CRYPTOSIGN2_LABEL_CLIENT = "wamp.auth.cryptosign2.sig.client"
     CRYPTOSIGN2_LABEL_ROUTER = "wamp.auth.cryptosign2.sig.router"
 
@@ -548,10 +550,14 @@ if HAS_CRYPTOSIGN:
         ``label`` is field 0 and provides domain separation).
 
         .. warning::
-            **PROVISIONAL FIELD SET.** The exact field set/order is pinned before
-            release (autobahn#2096). The *encoding* (length-prefix framing) is
-            frozen; only *which* fields are included may still change. This function
-            is the single source of truth for the transcript - keep it that way.
+            **FROZEN for cryptosign2 / 26.12.1** (maintainer decisions D-T1/D-T2,
+            2026-12-15): the field set, order, and length-prefix encoding are the
+            interop contract - changing any of them is a NEW method (cryptosign3),
+            not a compatible change. The three requested-identity fields (realm,
+            authid, authrole) are kept as optional slots (zero-length when unbound,
+            D-T2 option A); client-driven binding + router ``assigned==requested``
+            enforcement is a later, additive policy refinement. This function is the
+            single source of truth for the transcript - keep it that way.
         """
         # coupling invariant (D9/§4.2): the channel-binding TYPE and the channel_id
         # are bound together - both present, or both absent. A half-null pair is
@@ -729,6 +735,52 @@ if HAS_CRYPTOSIGN:
             data = _format_challenge(challenge, channel_id, channel_id_type)
 
             return _sign_challenge(data, self.sign)
+
+        def sign_cryptosign2(self, label: str, **transcript):
+            """
+            Produce a WAMP-cryptosign2 signature: sign ``SHA256(T)`` (see
+            :func:`cryptosign2_build_transcript`) with this key and return a
+            Deferred/Future that resolves to the HEX of the **64-byte detached**
+            Ed25519 signature *only* (cryptosign2 drops the legacy
+            signature||message echo). ``label`` selects the per-direction domain
+            (``CRYPTOSIGN2_LABEL_CLIENT`` / ``CRYPTOSIGN2_LABEL_ROUTER``);
+            ``**transcript`` is forwarded to
+            :func:`cryptosign2_build_transcript`. Signing goes through
+            :meth:`sign`, so an async security module / HSM is supported.
+            """
+            digest = cryptosign2_digest(label, **transcript)
+
+            # sign the digest via the (possibly async / HSM-backed) signer; it
+            # resolves to the raw 64-byte signature
+            d1 = self.sign(digest)
+
+            # asyncio lacks callback chaining, mirror _sign_challenge: use a
+            # second future that resolves to the hex-encoded detached signature
+            d2 = txaio.create_future()
+
+            def process(signature_raw):
+                txaio.resolve(d2, binascii.b2a_hex(signature_raw).decode("ascii"))
+
+            txaio.add_callbacks(d1, process, None)
+
+            return d2
+
+        def verify_cryptosign2(
+            self, signature: bytes, label: str, **transcript
+        ) -> bool:
+            """
+            Verify a **64-byte detached** WAMP-cryptosign2 ``signature`` (raw
+            bytes) against this key over ``SHA256(T)``. Returns ``True`` on a
+            valid signature, ``False`` on a bad/ill-formed one; raises on a
+            malformed transcript. ``label`` selects the signing direction;
+            ``**transcript`` is forwarded to
+            :func:`cryptosign2_build_transcript`.
+            """
+            if isinstance(self._key, signing.SigningKey):
+                verify_key = self._key.verify_key
+            else:
+                verify_key = self._key
+            return cryptosign2_verify(verify_key, signature, label, **transcript)
 
         def public_key(self, binary: bool = False) -> str | bytes:
             """

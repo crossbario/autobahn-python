@@ -29,7 +29,10 @@ enum AuthMethod: uint8
     SCRAM = 3,
 
     /// WAMP Cryptosign authentication: `cryptosign` (see: WAMP protocol spec, "13.4. Cryptosign-based Authentication").
-    CRYPTOSIGN = 4
+    CRYPTOSIGN = 4,
+
+    /// WAMP Cryptosign2 authentication: `cryptosign2` (non-malleable, domain-separated, oracle-free successor to `cryptosign`; fixes GHSA-c6c2-36h5-gwm3 / wamp-proto#585).
+    CRYPTOSIGN2 = 5
 }
 
 
@@ -189,13 +192,61 @@ table AuthCryptosignWelcome
 }
 
 
+//
+// WAMP-Cryptosign2 Authentication
+//
+// Each party Ed25519-signs a domain-separated SHA-256 hash of a co-determined,
+// length-prefixed transcript (see autobahn.wamp.cryptosign.cryptosign2_build_transcript).
+// Fixes the three structural flaws of legacy cryptosign (GHSA-c6c2-36h5-gwm3 /
+// wamp-proto#585): malleable XOR channel binding, the node-key signing oracle,
+// and missing domain separation.
+//
+
+table AuthCryptosign2Request
+{
+    // The client's Ed25519 public key `pk_client` (hex).
+    pubkey: string (required, hex);
+
+    // The client's MANDATORY 32-byte random nonce `n_c` (hex). Security-critical:
+    // it is what neutralizes the router's signing step against replay.
+    nonce: string (required, hex);
+
+    // Optional requested channel binding type.
+    channel_binding: TLSChannelBinding;
+}
+
+
+table AuthCryptosign2Challenge
+{
+    // The router's 32-byte random nonce `n_r` (hex).
+    nonce: string (required, hex);
+
+    // The router (node) Ed25519 public key `pk_router` (hex).
+    pubkey: string (required, hex);
+
+    // The router proof: a 64-byte detached Ed25519 signature `sig_r` (hex) over
+    // SHA-256 of the router-labeled transcript (proof of node-key possession;
+    // oracle-free, since the router signs a transcript it co-determines).
+    signature: string (required, hex);
+
+    // Channel binding type, if channel binding was requested and is actually used.
+    channel_binding: TLSChannelBinding;
+}
+
+
+table AuthCryptosign2Welcome
+{
+}
+
+
 // Any authentication factor usable in HELLO.
 union AuthFactor
 {
     AuthTicketRequest,
     AuthCraRequest,
     AuthScramRequest,
-    AuthCryptosignRequest
+    AuthCryptosignRequest,
+    AuthCryptosign2Request
 }
 
 

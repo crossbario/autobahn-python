@@ -24,16 +24,31 @@
 #
 ###############################################################################
 
+import binascii
 import hashlib
 import os
 import struct
 import unittest
+from unittest.mock import Mock
+
+import txaio
+
+if os.environ.get("USE_TWISTED", False):
+    txaio.use_twisted()
+else:
+    txaio.use_asyncio()
 
 from autobahn.wamp.cryptosign import HAS_CRYPTOSIGN
 
 if HAS_CRYPTOSIGN:
     from nacl import signing
 
+    from autobahn.wamp import types
+    from autobahn.wamp.auth import (
+        AuthCryptoSign2,
+        AuthCryptoSign2Proxy,
+        create_authenticator,
+    )
     from autobahn.wamp.cryptosign import (
         CRYPTOSIGN2_LABEL_CLIENT,
         CRYPTOSIGN2_LABEL_ROUTER,
@@ -241,6 +256,227 @@ class TestCryptosign2SignVerify(unittest.TestCase):
             CRYPTOSIGN2_LABEL_ROUTER, **dict(self.kwargs, nonce_client=os.urandom(32))
         )
         self.assertNotEqual(d1, d2)
+
+
+@unittest.skipUnless(HAS_CRYPTOSIGN, "cryptosign (NaCl) not available")
+class TestAuthCryptoSign2(unittest.TestCase):
+    """
+    End-to-end tests for the client-side ``AuthCryptoSign2`` authenticator against
+    a simulated router: the router produces its proof over the router-labeled
+    transcript, the client verifies it and returns its own signature, and the
+    router verifies that over the client-labeled transcript.
+    """
+
+    def setUp(self):
+        self.client_sk = signing.SigningKey.generate()
+        self.privkey_hex = binascii.b2a_hex(self.client_sk.encode()).decode("ascii")
+        self.pk_client = self.client_sk.verify_key.encode()
+
+        self.router_sk = signing.SigningKey.generate()
+        self.pk_router = self.router_sk.verify_key.encode()
+
+        # fake TLS channel id used for tls-exporter channel binding
+        self.channel_id = os.urandom(32)
+        self.transport_details = types.TransportDetails(
+            channel_id={"tls-exporter": self.channel_id}
+        )
+        self._nonce_router = None
+
+    def _session(self):
+        session = Mock()
+        session._transport.transport_details = self.transport_details
+        return session
+
+    def _transcript(self, authenticator, channel_binding, channel_id):
+        # the transcript BOTH parties compute (requested-identity binds unused/None)
+        return dict(
+            channel_binding=channel_binding,
+            channel_id=channel_id,
+            pubkey_router=self.pk_router,
+            pubkey_client=self.pk_client,
+            nonce_router=self._nonce_router,
+            nonce_client=binascii.a2b_hex(authenticator.authextra["nonce"]),
+            authmethod="cryptosign2",
+        )
+
+    def _challenge(
+        self,
+        authenticator,
+        channel_binding="tls-exporter",
+        method="cryptosign2",
+        tamper=False,
+        router_label=CRYPTOSIGN2_LABEL_ROUTER,
+    ):
+        channel_id = self.channel_id if channel_binding else None
+        self._nonce_router = os.urandom(32)
+        transcript = self._transcript(authenticator, channel_binding, channel_id)
+        sig_r = cryptosign2_sign(self.router_sk, router_label, **transcript)
+        if tamper:
+            sig_r = bytes([sig_r[0] ^ 0x01]) + sig_r[1:]
+        extra = dict(
+            nonce=binascii.b2a_hex(self._nonce_router).decode("ascii"),
+            pubkey=binascii.b2a_hex(self.pk_router).decode("ascii"),
+            signature=binascii.b2a_hex(sig_r).decode("ascii"),
+        )
+        if channel_binding:
+            extra["channel_binding"] = channel_binding
+        return types.Challenge(method, extra)
+
+    def _await(self, future):
+        # drive the signing future to completion on either backend and return its
+        # result (asyncio schedules done-callbacks via call_soon, so a bare
+        # add_callbacks would not have run yet when read synchronously)
+        import asyncio
+
+        if isinstance(future, asyncio.Future):
+            try:
+                loop = asyncio.get_event_loop()
+            except RuntimeError:
+                loop = asyncio.new_event_loop()
+                asyncio.set_event_loop(loop)
+            return loop.run_until_complete(future)
+        # a Twisted Deferred fires synchronously
+        box = {}
+        txaio.add_callbacks(
+            future,
+            lambda r: box.__setitem__("result", r),
+            lambda e: box.__setitem__("error", e),
+        )
+        if "error" in box:
+            raise box["error"]
+        return box["result"]
+
+    def test_authextra_has_mandatory_nonce_and_pubkey(self):
+        auth = create_authenticator("cryptosign2", privkey=self.privkey_hex)
+        extra = auth.authextra
+        self.assertIn("pubkey", extra)
+        self.assertIn("nonce", extra)
+        # n_c is a 32-byte random value, hex-encoded = 64 hex chars
+        self.assertEqual(len(binascii.a2b_hex(extra["nonce"])), 32)
+
+    def test_create_authenticator_returns_cryptosign2(self):
+        self.assertIsInstance(
+            create_authenticator("cryptosign2", privkey=self.privkey_hex),
+            AuthCryptoSign2,
+        )
+        self.assertIsInstance(
+            create_authenticator("cryptosign2-proxy", privkey=self.privkey_hex),
+            AuthCryptoSign2Proxy,
+        )
+
+    def test_privkey_required(self):
+        self.assertRaises(ValueError, create_authenticator, "cryptosign2")
+
+    def test_pubkey_mismatch_rejected(self):
+        other = binascii.b2a_hex(signing.SigningKey.generate().verify_key.encode())
+        self.assertRaises(
+            ValueError,
+            create_authenticator,
+            "cryptosign2",
+            privkey=self.privkey_hex,
+            authextra={"pubkey": other.decode("ascii")},
+        )
+
+    def test_valid_handshake_with_binding(self):
+        auth = create_authenticator(
+            "cryptosign2",
+            authid="client1",
+            authextra={"channel_binding": "tls-exporter"},
+            privkey=self.privkey_hex,
+        )
+        challenge = self._challenge(auth, channel_binding="tls-exporter")
+        sig_c = binascii.a2b_hex(
+            self._await(auth.on_challenge(self._session(), challenge))
+        )
+        self.assertEqual(len(sig_c), 64)
+        # the router verifies the client signature over the CLIENT-labeled transcript
+        transcript = self._transcript(auth, "tls-exporter", self.channel_id)
+        self.assertTrue(
+            cryptosign2_verify(
+                self.client_sk.verify_key,
+                sig_c,
+                CRYPTOSIGN2_LABEL_CLIENT,
+                **transcript,
+            )
+        )
+
+    def test_valid_handshake_without_binding(self):
+        auth = create_authenticator("cryptosign2", privkey=self.privkey_hex)
+        challenge = self._challenge(auth, channel_binding=None)
+        sig_c = binascii.a2b_hex(
+            self._await(auth.on_challenge(self._session(), challenge))
+        )
+        transcript = self._transcript(auth, None, None)
+        self.assertTrue(
+            cryptosign2_verify(
+                self.client_sk.verify_key,
+                sig_c,
+                CRYPTOSIGN2_LABEL_CLIENT,
+                **transcript,
+            )
+        )
+
+    def test_tampered_router_proof_aborts(self):
+        auth = create_authenticator(
+            "cryptosign2",
+            authextra={"channel_binding": "tls-exporter"},
+            privkey=self.privkey_hex,
+        )
+        challenge = self._challenge(auth, tamper=True)
+        self.assertRaises(RuntimeError, auth.on_challenge, self._session(), challenge)
+
+    def test_reflected_router_proof_aborts(self):
+        # a router proof made under the CLIENT label must not satisfy the client's
+        # ROUTER-label verification (domain separation / reflection resistance)
+        auth = create_authenticator(
+            "cryptosign2",
+            authextra={"channel_binding": "tls-exporter"},
+            privkey=self.privkey_hex,
+        )
+        challenge = self._challenge(auth, router_label=CRYPTOSIGN2_LABEL_CLIENT)
+        self.assertRaises(RuntimeError, auth.on_challenge, self._session(), challenge)
+
+    def test_trustroot_pin_match(self):
+        auth = create_authenticator(
+            "cryptosign2",
+            authextra={"channel_binding": "tls-exporter"},
+            privkey=self.privkey_hex,
+            trustroot=binascii.b2a_hex(self.pk_router).decode("ascii"),
+        )
+        challenge = self._challenge(auth)
+        sig_c = binascii.a2b_hex(
+            self._await(auth.on_challenge(self._session(), challenge))
+        )
+        self.assertEqual(len(sig_c), 64)
+
+    def test_trustroot_pin_mismatch_aborts(self):
+        other = binascii.b2a_hex(
+            signing.SigningKey.generate().verify_key.encode()
+        ).decode("ascii")
+        auth = create_authenticator(
+            "cryptosign2",
+            authextra={"channel_binding": "tls-exporter"},
+            privkey=self.privkey_hex,
+            trustroot=other,
+        )
+        challenge = self._challenge(auth)
+        self.assertRaises(RuntimeError, auth.on_challenge, self._session(), challenge)
+
+    def test_channel_binding_type_mismatch_aborts(self):
+        # client requested tls-exporter, router confirms none -> downgrade seam -> ABORT
+        auth = create_authenticator(
+            "cryptosign2",
+            authextra={"channel_binding": "tls-exporter"},
+            privkey=self.privkey_hex,
+        )
+        challenge = self._challenge(auth, channel_binding=None)
+        self.assertRaises(RuntimeError, auth.on_challenge, self._session(), challenge)
+
+    def test_missing_challenge_field_aborts(self):
+        auth = create_authenticator("cryptosign2", privkey=self.privkey_hex)
+        challenge = self._challenge(auth, channel_binding=None)
+        del challenge.extra["signature"]
+        self.assertRaises(RuntimeError, auth.on_challenge, self._session(), challenge)
 
 
 if __name__ == "__main__":
