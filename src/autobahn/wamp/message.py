@@ -2334,13 +2334,14 @@ class Challenge(Message):
         if self._method is None and self._from_fbs:
             method_val = self._from_fbs.Method()
             # Map AuthMethod enum to string
-            # AuthMethod: NULL=0, TICKET=1, CRA=2, SCRAM=3, CRYPTOSIGN=4
+            # AuthMethod: NULL=0, TICKET=1, CRA=2, SCRAM=3, CRYPTOSIGN=4, CRYPTOSIGN2=5
             AUTH_METHOD_MAP = {
                 0: None,  # NULL/anonymous
                 1: "ticket",  # TICKET
                 2: "wampcra",  # CRA (Challenge-Response Authentication)
                 3: "wamp-scram",  # SCRAM
                 4: "cryptosign",  # CRYPTOSIGN
+                5: "cryptosign2",  # CRYPTOSIGN2
             }
             self._method = AUTH_METHOD_MAP.get(method_val)
         return self._method
@@ -2401,7 +2402,7 @@ class Challenge(Message):
             message_fbs.ChallengeGen.ChallengeAddSession(builder, session)
 
         # Method: Map string to AuthMethod enum
-        # AuthMethod: NULL=0, TICKET=1, CRA=2, SCRAM=3, CRYPTOSIGN=4
+        # AuthMethod: NULL=0, TICKET=1, CRA=2, SCRAM=3, CRYPTOSIGN=4, CRYPTOSIGN2=5
         if self.method:
             STRING_TO_AUTH_METHOD = {
                 "anonymous": 0,  # NULL
@@ -2409,6 +2410,7 @@ class Challenge(Message):
                 "wampcra": 2,  # CRA (Challenge-Response Authentication)
                 "wamp-scram": 3,  # SCRAM
                 "cryptosign": 4,  # CRYPTOSIGN
+                "cryptosign2": 5,  # CRYPTOSIGN2
             }
             method_enum = STRING_TO_AUTH_METHOD.get(self.method, 0)
             message_fbs.ChallengeGen.ChallengeAddMethod(builder, method_enum)

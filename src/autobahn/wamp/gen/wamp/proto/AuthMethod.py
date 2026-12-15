@@ -14,3 +14,5 @@ class AuthMethod(object):
     SCRAM = 3
     # WAMP Cryptosign authentication: `cryptosign` (see: WAMP protocol spec, "13.4. Cryptosign-based Authentication").
     CRYPTOSIGN = 4
+    # WAMP Cryptosign2 authentication: `cryptosign2` (non-malleable, domain-separated, oracle-free successor to `cryptosign`; fixes GHSA-c6c2-36h5-gwm3 / wamp-proto#585).
+    CRYPTOSIGN2 = 5

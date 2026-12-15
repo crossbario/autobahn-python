@@ -56,6 +56,7 @@ except ImportError:
 __all__ = (
     "AuthAnonymous",
     "AuthCryptoSign",
+    "AuthCryptoSign2",
     "AuthScram",
     "AuthTicket",
     "AuthWampCra",
@@ -86,6 +87,8 @@ def create_authenticator(name, **kwargs):
             AuthScram.name: AuthScram,
             AuthCryptoSign.name: AuthCryptoSign,
             AuthCryptoSignProxy.name: AuthCryptoSignProxy,
+            AuthCryptoSign2.name: AuthCryptoSign2,
+            AuthCryptoSign2Proxy.name: AuthCryptoSign2Proxy,
             AuthWampCra.name: AuthWampCra,
             AuthAnonymous.name: AuthAnonymous,
             AuthAnonymousProxy.name: AuthAnonymousProxy,
@@ -230,6 +233,178 @@ class AuthCryptoSignProxy(AuthCryptoSign):
 IAuthenticator.register(AuthCryptoSignProxy)
 
 
+class AuthCryptoSign2:
+    """
+    Implements WAMP-Cryptosign2 ("cryptosign2") client authentication.
+
+    cryptosign2 replaces the legacy ``cryptosign`` construction and fixes its
+    three structural flaws (GHSA-c6c2-36h5-gwm3 / wamp-proto#585): the malleable
+    ``challenge XOR channel_id`` binding, the router node-key signing oracle, and
+    the missing domain separation. Each party Ed25519-signs a domain-separated
+    SHA-256 hash of a co-determined, length-prefixed transcript ``T`` (see
+    :func:`autobahn.wamp.cryptosign.cryptosign2_build_transcript`).
+
+    The client:
+
+    1. contributes a **mandatory** 32-byte nonce ``n_c`` (plus its pubkey and the
+       requested channel-binding type) in ``HELLO.Details.authextra``;
+    2. on ``CHALLENGE`` verifies the router's proof-of-possession signature
+       ``sig_r`` over the *router*-labeled transcript (ABORT on failure) - this is
+       what removes the oracle: the router signs a transcript it co-determines,
+       never client-chosen bytes;
+    3. returns a 64-byte detached signature ``sig_c`` over the *client*-labeled
+       transcript in ``AUTHENTICATE``.
+
+    Accepted keyword arguments: ``privkey`` (hex-encoded 32-byte Ed25519 seed,
+    required), ``authextra``, ``authid``, ``authrole``, and an optional
+    ``trustroot`` (hex-encoded expected router/node public key; when given, the
+    router pubkey presented in ``CHALLENGE`` must match it, else ABORT - the
+    router proof only means "the *right* key" if ``pk_router`` is anchored).
+    """
+
+    name = "cryptosign2"
+
+    def __init__(self, **kw):
+        for key in kw.keys():
+            if key not in ["authextra", "authid", "authrole", "privkey", "trustroot"]:
+                raise ValueError(
+                    f"Unexpected key '{key}' for {self.__class__.__name__}"
+                )
+        if "privkey" not in kw:
+            raise ValueError("Must provide 'privkey' for cryptosign2")
+
+        from autobahn.wamp.cryptosign import CryptosignKey
+
+        self._privkey = CryptosignKey.from_bytes(binascii.a2b_hex(kw["privkey"]))
+
+        authextra = dict(kw.get("authextra", None) or {})
+        if "pubkey" in authextra:
+            if authextra["pubkey"] != self._privkey.public_key():
+                raise ValueError("Public key doesn't correspond to private key")
+        else:
+            authextra["pubkey"] = self._privkey.public_key()
+
+        # MANDATORY client nonce (32 bytes). SECURITY-CRITICAL (cryptosign2 D5):
+        # n_c is what neutralizes the router's own signing step against replay -
+        # it must never be made optional. Generated once here and reused when the
+        # transcript is rebuilt in on_challenge().
+        self._nonce = os.urandom(32)
+        authextra["nonce"] = binascii.b2a_hex(self._nonce).decode("ascii")
+
+        # optional pin of the expected router (node) public key (hex string)
+        self._trustroot = kw.get("trustroot", None) or authextra.get("trustroot", None)
+
+        self._channel_binding = authextra.get("channel_binding", None)
+        kw["authextra"] = authextra
+        self._args = kw
+
+    @property
+    def authextra(self):
+        return self._args.get("authextra", dict())
+
+    def on_connect(self, session):
+        # Resolve the channel-binding type by the negotiated TLS version before HELLO
+        # is sent - identical to AuthCryptoSign.on_connect (tls-exporter on TLS 1.3,
+        # tls-unique on TLS <= 1.2). The user only *requests* channel binding; autobahn
+        # selects and advertises the version-correct type.
+        if not self._channel_binding:
+            return
+        transport = getattr(session, "_transport", None)
+        transport_details = getattr(transport, "transport_details", None)
+        channel_id = (
+            transport_details.channel_id if transport_details is not None else None
+        ) or {}
+        if "tls-exporter" in channel_id:
+            resolved = "tls-exporter"
+        elif "tls-unique" in channel_id:
+            resolved = "tls-unique"
+        else:
+            resolved = self._channel_binding
+        self._channel_binding = resolved
+        self._args.setdefault("authextra", dict())["channel_binding"] = resolved
+
+    def on_challenge(self, session, challenge):
+        from autobahn.wamp.cryptosign import (
+            CRYPTOSIGN2_LABEL_CLIENT,
+            CRYPTOSIGN2_LABEL_ROUTER,
+            CryptosignKey,
+        )
+
+        assert challenge.method in [
+            "cryptosign2",
+            "cryptosign2-proxy",
+        ], f'unexpected cryptosign2 challenge with method "{challenge.method}"'
+
+        extra = challenge.extra or {}
+        for k in ["nonce", "pubkey", "signature"]:
+            if k not in extra:
+                raise RuntimeError(f"cryptosign2 CHALLENGE is missing '{k}'")
+        nonce_router = binascii.a2b_hex(extra["nonce"])
+        pubkey_router = binascii.a2b_hex(extra["pubkey"])
+        sig_router = binascii.a2b_hex(extra["signature"])
+
+        # anchor the router key against the configured trustroot pin (if any):
+        # without an anchor the proof shows possession of *a* key, not the right one
+        if self._trustroot is not None and extra["pubkey"] != self._trustroot:
+            raise RuntimeError(
+                "cryptosign2 router pubkey does not match the configured trustroot"
+            )
+
+        # the channel-binding TYPE is bound in T and must agree on both sides:
+        # the client uses its own resolved type as the source of truth and refuses
+        # a router that confirms a different type (a downgrade seam otherwise).
+        confirmed = extra.get("channel_binding", None)
+        cb_type = self._channel_binding or None
+        if cb_type != (confirmed or None):
+            raise RuntimeError(
+                f"cryptosign2 channel-binding type mismatch "
+                f"(client {cb_type!r} vs router {confirmed!r})"
+            )
+        channel_id = None
+        if cb_type:
+            channel_id = session._transport.transport_details.channel_id.get(
+                cb_type, None
+            )
+            if channel_id is None:
+                raise RuntimeError(
+                    f"cryptosign2 channel binding {cb_type!r} requested but the "
+                    "transport provides no matching channel id"
+                )
+
+        transcript = dict(
+            channel_binding=cb_type,
+            channel_id=channel_id,
+            pubkey_router=pubkey_router,
+            pubkey_client=self._privkey.public_key(binary=True),
+            nonce_router=nonce_router,
+            nonce_client=self._nonce,
+            authmethod="cryptosign2",
+        )
+
+        # verify the ROUTER proof over the router-labeled transcript, ABORT on failure
+        router_key = CryptosignKey.from_pubkey(pubkey_router)
+        if not router_key.verify_cryptosign2(
+            sig_router, CRYPTOSIGN2_LABEL_ROUTER, **transcript
+        ):
+            raise RuntimeError("cryptosign2 router proof verification failed")
+
+        # produce the CLIENT signature over the client-labeled transcript (async-safe)
+        return self._privkey.sign_cryptosign2(CRYPTOSIGN2_LABEL_CLIENT, **transcript)
+
+    def on_welcome(self, msg, authextra):
+        return None
+
+
+IAuthenticator.register(AuthCryptoSign2)
+
+
+class AuthCryptoSign2Proxy(AuthCryptoSign2):
+    name = "cryptosign2-proxy"
+
+
+IAuthenticator.register(AuthCryptoSign2Proxy)
+
+
 def _hash_argon2id13_secret(password, salt, iterations, memory):
     """
     Internal helper. Returns the salted/hashed password using the
@@ -295,14 +470,11 @@ class AuthScram:
         for k in required_args:
             if k not in challenge.extra:
                 raise RuntimeError(
-                    f"WAMP-SCRAM challenge option '{k}' is "
-                    " required but not specified"
+                    f"WAMP-SCRAM challenge option '{k}' is  required but not specified"
                 )
         for k in challenge.extra:
             if k not in optional_args + required_args:
-                raise RuntimeError(
-                    f"WAMP-SCRAM challenge has unknown attribute '{k}'"
-                )
+                raise RuntimeError(f"WAMP-SCRAM challenge has unknown attribute '{k}'")
 
         channel_binding = challenge.extra.get("channel_binding", "")
         server_nonce = challenge.extra["nonce"]  # base64
@@ -333,9 +505,7 @@ class AuthScram:
         elif algorithm == "pbkdf2":
             self._salted_password = _hash_pbkdf2_secret(password, salt, iterations)
         else:
-            raise RuntimeError(
-                f"WAMP-SCRAM specified unknown KDF '{algorithm}'"
-            )
+            raise RuntimeError(f"WAMP-SCRAM specified unknown KDF '{algorithm}'")
 
         client_key = hmac.new(
             self._salted_password, b"Client Key", hashlib.sha256
