@@ -136,6 +136,28 @@ _check-venv-abi venv:
     fi
     echo "==> ABI check OK: '${VENV_NAME}' interpreter free-threaded=${ACTUAL_FT} (expected ${EXPECT_FT})"
 
+# Pre-install the pypy312 interpreter pinned to PyPy 8.0.1 (pp80), independent of uv version
+# and cache, via a custom uv downloads-JSON. WHY: cryptography ships PyPy 3.12 wheels for pp80
+# only (no pp81) (#2092), so autobahn's native wheels must also be pp80; but uv bakes the
+# pypy-3.12.15 -> PyPy-release map into its manifest, and uv >= 0.13.15 flipped it from 8.0.1
+# (pp80) to 8.1.1 (pp81) -- which builds cryptography from source and emits pp81-tagged wheels
+# (#2098). This is the non-Docker counterpart to the manylinux-image pin from #2092 (the
+# /opt/python override in `create` handles the Docker legs). HOW: ci/uv-downloads-pp80.json
+# re-pins pypy-3.12.15 to the 8.0.1 artifact. The JSON REPLACES uv's built-in manifest (does
+# not merge), so it is applied ONLY to pypy specs here and is never set globally (which would
+# break every CPython leg). uv venv cannot take the flag, so we pre-install the interpreter
+# here; callers add --managed-python to uv venv so it reuses it. No-op for non-pypy specs;
+# idempotent. EXIT: when cryptography ships pp81 PyPy 3.12 wheels, delete this recipe, its call
+# sites, ci/uv-downloads-pp80.json, and bump _check-venv-abi to accept pp81.
+_pin-pypy-pp80 spec:
+    #!/usr/bin/env bash
+    set -e
+    if [[ "{{ spec }}" == pypy-* ]]; then
+        uv python install --managed-python \
+            --python-downloads-json-url "file://{{ justfile_directory() }}/ci/uv-downloads-pp80.json" \
+            "{{ spec }}"
+    fi
+
 # Assert the venv interpreter was built for the expected CPU. Defaults to the host CPU
 # (just's arch(), which is native so it is not fooled by emulation); pass `expect` to
 # check against an external expectation instead, e.g. a CI matrix arch -- that also
@@ -373,7 +395,12 @@ create venv="":
 
         echo "==> Creating Python virtual environment '${VENV_NAME}' using ${PYTHON_SPEC} in ${VENV_PATH}..."
         mkdir -p "{{ VENV_DIR }}"
-        PATH="${CREATE_PATH}" uv venv --seed --python "${PYTHON_SPEC}" "${VENV_PATH}"
+        # Pin pypy312 to PyPy 8.0.1 (pp80) regardless of uv version/cache; see _pin-pypy-pp80 (#2098).
+        # No-op when PYTHON_SPEC was overridden to the /opt/python pp80 path above (not pypy-*).
+        just --quiet _pin-pypy-pp80 "${PYTHON_SPEC}"
+        MANAGED_ARG=()
+        if [[ "${PYTHON_SPEC}" == pypy-* ]]; then MANAGED_ARG=(--managed-python); fi
+        PATH="${CREATE_PATH}" uv venv --seed "${MANAGED_ARG[@]}" --python "${PYTHON_SPEC}" "${VENV_PATH}"
         echo "==> Successfully created venv '${VENV_NAME}'."
     else
         echo "==> Python virtual environment '${VENV_NAME}' already exists in ${VENV_PATH}."
@@ -1394,7 +1421,11 @@ test-imports-lowest venv="":
     # Always start from scratch: an existing venv would keep newer versions installed.
     echo "==> Creating fresh venv '${VENV_NAME}-lowest' using ${PYTHON_SPEC} in ${VENV_PATH}..."
     rm -rf "${VENV_PATH}"
-    uv venv --python "${PYTHON_SPEC}" "${VENV_PATH}"
+    # Pin pypy312 to PyPy 8.0.1 (pp80) regardless of uv version/cache; see _pin-pypy-pp80 (#2098).
+    just --quiet _pin-pypy-pp80 "${PYTHON_SPEC}"
+    MANAGED_ARG=()
+    if [[ "${PYTHON_SPEC}" == pypy-* ]]; then MANAGED_ARG=(--managed-python); fi
+    uv venv "${MANAGED_ARG[@]}" --python "${PYTHON_SPEC}" "${VENV_PATH}"
 
     # pytest gets an explicit floor, since lowest-direct would otherwise pick an ancient one.
     # pyopenssl and attrs are lifted too, since their floors break for reasons outside
@@ -1597,7 +1628,11 @@ test-wheel-install wheel_path expect_nvx="" expect_arch="":
 
     echo "Creating ephemeral venv with ${PYTHON_SPEC}..."
     mkdir -p "{{ VENV_DIR }}"
-    uv venv --seed --python "${PYTHON_SPEC}" "${EPHEMERAL_PATH}"
+    # Pin pypy312 to PyPy 8.0.1 (pp80) regardless of uv version/cache; see _pin-pypy-pp80 (#2098).
+    just --quiet _pin-pypy-pp80 "${PYTHON_SPEC}"
+    MANAGED_ARG=()
+    if [[ "${PYTHON_SPEC}" == pypy-* ]]; then MANAGED_ARG=(--managed-python); fi
+    uv venv --seed "${MANAGED_ARG[@]}" --python "${PYTHON_SPEC}" "${EPHEMERAL_PATH}"
     EPHEMERAL_PYTHON=$(just --quiet _get-venv-python "${EPHEMERAL_VENV}")
 
     just _check-venv-arch "${EPHEMERAL_VENV}" "{{ expect_arch }}"
