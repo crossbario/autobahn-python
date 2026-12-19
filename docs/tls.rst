@@ -97,9 +97,9 @@ Usage
 -----
 
 Channel binding is normally selected by WAMP-cryptosign via the ``channel_binding``
-entry in ``HELLO.authextra``, and the extracted channel ID is also surfaced on
-``TransportDetails.channel_id``. The channel ID can be extracted directly with
-``transport_channel_id(transport, is_server, channel_id_type)``.
+entry in ``HELLO.authextra`` (see :ref:`wamp-cryptosign`), and the extracted channel
+ID is also surfaced on ``TransportDetails.channel_id``. The channel ID can be
+extracted directly with ``transport_channel_id(transport, is_server, channel_id_type)``.
 
 Twisted, extract ``tls-exporter`` on a TLS 1.3 connection:
 

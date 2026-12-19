@@ -235,7 +235,7 @@ Leaving this as ``None`` should be fine for most users. You may pass an :class:`
 authentication=
 ---------------
 
-This contains a ``dict`` mapping an authenticator name to its configuration. You do not have to have any authentication information, in which case ``anonymous`` will be used. Currently valid authenticators are: ``anonymous``, ``ticket``, ``wampcra``, ``cryptosign`` (experimental) and ``scram`` (experimental).
+This contains a ``dict`` mapping an authenticator name to its configuration. You do not have to have any authentication information, in which case ``anonymous`` will be used. Currently valid authenticators are: ``anonymous``, ``ticket``, ``wampcra``, ``cryptosign``, ``cryptosign2`` and ``scram`` (experimental). ``cryptosign2`` is the **recommended** public-key method (see :ref:`wamp-cryptosign` below); ``cryptosign`` is the legacy variant, kept for migration.
 
 Typically the administrator of your WAMP router will decide which authentication methods are allowed. See for example `Crossbar.io's authentication documentation <https://crossbar.io/docs/Authentication/>`_ for some discussion of the various methods.
 
@@ -249,9 +249,44 @@ The other authentication methods take additional options as indicated
 below:
 
   - **wampcra**: also accepts  ``secret`` (the password)
-  - **cryptosign** (experimental): also accepts ``privkey``, the hex-encoded ed25519 private key
+  - **cryptosign**: also accepts ``privkey``, the hex-encoded ed25519 private key, and ``channel_binding`` (``"tls-unique"`` / ``"tls-exporter"``; see :ref:`wamp-cryptosign`). Legacy method, kept for migration.
+  - **cryptosign2** (recommended): same options as ``cryptosign`` (``privkey``, ``channel_binding``); the oracle-free successor - see :ref:`wamp-cryptosign`.
   - **scram** (experimental): also requires ``nonce`` (hex-encoded), ``kdf`` (``"argon2id-13"`` or ``"pbkdf2"``), ``salt`` (hex-encoded), ``iterations`` (integer) and optionally ``memory`` (integer) and ``channel_binding`` (currently ignored).
   - **ticket**: accepts only the ``ticket`` option
+
+
+.. _wamp-cryptosign:
+
+WAMP-Cryptosign and WAMP-Cryptosign2
+------------------------------------
+
+**WAMP-Cryptosign** is a public-key (Ed25519) authentication method.
+**WAMP-Cryptosign2** (authmethod ``cryptosign2``) is its successor and the
+recommended choice for new code: the authentication proof is an Ed25519
+signature over a labeled, structured *transcript* (per-direction label, both
+public keys, both nonces, and the channel-binding type/id) rather than opaque
+bytes. This makes the router proof **oracle-free** and removes the
+signing-oracle issue
+`wamp-proto#585 <https://github.com/wamp-proto/wamp-proto/issues/585>`_
+(advisory GHSA-c6c2) that the legacy ``cryptosign`` carries. Both methods take
+the same options (``privkey``, ``channel_binding``); prefer ``cryptosign2`` and
+keep ``cryptosign`` only to interoperate with peers not yet migrated.
+WAMP-Cryptosign2 requires AutobahnPython >= 26.12.1 on both ends.
+
+**Channel binding.** Both methods can bind the authentication to the underlying
+TLS channel via the ``channel_binding`` option, so a credential produced on one
+TLS channel does not verify on another. The binding type follows the negotiated
+TLS version - ``tls-unique`` (RFC 5929) on TLS <= 1.2, ``tls-exporter``
+(RFC 9266) on TLS 1.3. See :ref:`tls-channel-binding` for the full backend /
+role / TLS-version support matrix.
+
+**Backend note.** WAMP-Cryptosign2 runs on *both* the Twisted and asyncio
+backends - it is backend-agnostic application-layer cryptography. Only *TLS 1.3
+channel binding* is backend-dependent: the asyncio backend uses the Python
+stdlib ``ssl`` module, which exposes only ``tls-unique`` (no ``tls-exporter``),
+so an asyncio client cannot channel-bind on TLS 1.3 and is denied under a router
+policy of ``channel_binding: "required"`` on a TLS-1.3 connection. Use the
+Twisted backend (or TLS 1.2 + ``tls-unique``) in that case.
 
 
 Running a WAMP Router
