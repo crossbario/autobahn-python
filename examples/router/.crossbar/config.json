@@ -166,7 +166,7 @@
                                     "type": "static",
                                     "role": "anonymous"
                                 },
-                                "cryptosign": {
+                                "cryptosign2": {
                                     "type": "static",
                                     "principals": {
                                         "alice": {

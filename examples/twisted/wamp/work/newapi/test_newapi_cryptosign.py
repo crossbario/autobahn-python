@@ -8,7 +8,7 @@ component = Component(
     transports="ws://localhost:8080/auth_ws",
     realm="crossbardemo",
     authentication={
-        "cryptosign": {
+        "cryptosign2": {
             "authid": "alice",
             "privkey": privkey_hex,
         }
