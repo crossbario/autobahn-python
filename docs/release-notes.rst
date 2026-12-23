@@ -8,6 +8,37 @@ Release Notes
 This page provides a high-level overview of important changes in each release.
 For detailed technical changes, see the :ref:`changelog <changelog>`.
 
+26.12.1
+-------
+
+**Release Type:** Stable release (feature: WAMP-Cryptosign2; new minimum Python version)
+
+Highlights
+^^^^^^^^^^
+
+* **WAMP-Cryptosign2**: a new public-key authentication method (authmethod
+  ``cryptosign2``, client authenticator ``AuthCryptoSign2``) for the Twisted and
+  asyncio backends. Client and router authenticate each other by signing a
+  labeled, structured transcript that covers both public keys, both nonces and
+  the TLS channel binding. This structurally removes the pre-authentication
+  signing-oracle issue of legacy WAMP-Cryptosign (advisory
+  GHSA-c6c2-36h5-gwm3, Low). It needs a router that supports ``cryptosign2``
+  (Crossbar.io 26.12.1 or later). Legacy ``cryptosign`` is unchanged and remains
+  available for migration. See :ref:`wamp-cryptosign`.
+
+* **⚠ Python 3.12 is now the minimum**: CPython 3.11 and PyPy 3.11 are no longer
+  supported; 26.11.2 is the last release for them.
+
+* **CPython 3.15 and PyPy 3.12** (PyPy 8.0, ``pp80`` ABI) are supported, with
+  binary wheels that include the NVX acceleration.
+
+Release Links
+^^^^^^^^^^^^^
+
+* `PyPI Package <https://pypi.org/project/autobahn/26.12.1/>`__
+
+**Detailed Changes:** See :ref:`changelog` (26.12.1 section)
+
 26.11.2
 -------
 
