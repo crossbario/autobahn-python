@@ -26,11 +26,14 @@ Changelog
 * Add CPython 3.15 (``cpy315``) and PyPy 3.12 (``pypy312``, PyPy 8.0, ``pp80`` ABI) to the build, test and release matrix, with NVX wheels for both. The WebSocket conformance tests run on ``cpy312``, ``cpy315`` and ``pypy312`` (#1963)
 * Open text files with an explicit ``encoding="utf8"``, so reading and writing them does not change with PEP 686 (UTF-8 mode by default on CPython 3.15) (#1963)
 * The ``pypy312`` venv uses the manylinux image's PyPy 8.0 (``pp80``) interpreter, which the image ships next to PyPy 8.1 (``pp81``), and ``just build pypy312`` fails before installing anything unless the interpreter has the ``pypy312_pp80`` ABI; cryptography ships PyPy 3.12 wheels for ``pp80`` only (#2092)
+* Pin the PyPy that uv downloads for the ``pypy312`` venv to PyPy 8.0.1 (``pp80``), independent of the uv version: uv 0.13.15 and later resolve ``pypy-3.12.15`` to PyPy 8.1 (``pp81``), for which cryptography ships no wheels (#2098)
 * ``just memory-footprint`` measures PyPy 3.12 (``pypy312``) instead of PyPy 3.11 (#2092)
+* Release 26.12.1: changelog, release notes and version (#2112)
 
 **Documentation**
 
 * Update the Python versions in the Conda guide and the benchmark recipe to the 3.12 floor (#2092)
+* Migrate the examples router and the WAMP-Cryptosign examples to WAMP-Cryptosign2 (#2109)
 
 26.11.2
 -------
