@@ -288,6 +288,15 @@ so an asyncio client cannot channel-bind on TLS 1.3 and is denied under a router
 policy of ``channel_binding: "required"`` on a TLS-1.3 connection. Use the
 Twisted backend (or TLS 1.2 + ``tls-unique``) in that case.
 
+**Adversarial validation.** The WAMP-Cryptosign2 redesign was validated
+end-to-end against Crossbar.io through *AI Gladiators*, a published
+autonomous-AI-agent security competition: a Crossbar.io node using
+``cryptosign2`` node-wide resisted the full authorized red-team, while legacy
+and partially migrated nodes - any that still offered legacy ``cryptosign`` -
+were defeated via the wamp-proto#585 oracle. This is why new deployments should
+use ``cryptosign2`` exclusively. See the `competition definition
+<https://github.com/ai-gladiators/ai-gladiators-competitions/blob/main/competitions/crossbar-v2.md>`_.
+
 
 Running a WAMP Router
 =====================
