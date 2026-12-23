@@ -27,6 +27,7 @@
 from os import environ
 
 from autobahn.twisted.wamp import ApplicationRunner, Session
+from autobahn.wamp.auth import create_authenticator
 from twisted.internet import reactor
 from twisted.internet.defer import inlineCallbacks
 
@@ -50,9 +51,11 @@ if __name__ == "__main__":
     def make(config):
         session = Component(config)
         session.add_authenticator(
-            "cryptosign",
-            authid="alice",
-            privkey="6e3a302aa67d55ffc2059efeb5cf679470b37a26ae9ac18693b56ea3d0cd331c",
+            create_authenticator(
+                "cryptosign2",
+                authid="alice",
+                privkey="6e3a302aa67d55ffc2059efeb5cf679470b37a26ae9ac18693b56ea3d0cd331c",
+            )
         )
         return session
 
