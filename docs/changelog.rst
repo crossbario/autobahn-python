@@ -8,6 +8,11 @@ Changelog
 26.12.1
 -------
 
+**Authentication**
+
+* new: **WAMP-Cryptosign2** - a new public-key authentication method (``AuthCryptoSign2``; authmethod ``cryptosign2``, and ``cryptosign2-proxy``) whose proof is an Ed25519 signature over a labeled, length-prefixed, SHA-256-hashed *transcript* (a per-direction label, both public keys, both nonces, and the channel-binding type and id) instead of opaque bytes. This makes the router proof **oracle-free** and structurally removes the pre-authentication signing-oracle issue `wamp-proto#585 <https://github.com/wamp-proto/wamp-proto/issues/585>`_ (advisory GHSA-c6c2-36h5-gwm3, Low) that the legacy ``cryptosign`` carries, of which 26.11.2 shipped only interim defenses. A mandatory per-session client nonce blocks replay, the channel-binding type and id are hashed into the transcript (nothing malleable to strip), and an optional ``trustroot`` pins the expected router/node key. Takes the same options as ``cryptosign`` (``privkey``, ``channel_binding``); prefer ``cryptosign2`` for new code and keep ``cryptosign`` only to migrate peers. Documented in :ref:`wamp-cryptosign` (#2096, #2100)
+* WAMP-Cryptosign2 was validated end-to-end against Crossbar.io through **AI Gladiators**, a published autonomous-AI-agent security competition (`crossbar-v2 <https://github.com/ai-gladiators/ai-gladiators-competitions/blob/main/competitions/crossbar-v2.md>`_): a node-wide ``cryptosign2`` configuration resisted the full authorized red-team, including Fable 5.2, while legacy and partially migrated configurations were defeated. TLS channel binding and a TLS 1.3 minimum are defence-in-depth, not a substitute for ``cryptosign2`` (#2096)
+
 **Python Support**
 
 * Python 3.12 is now the minimum (``requires-python = ">=3.12"``): CPython 3.11 (``cpy311``) and PyPy 3.11 (``pypy311``, ``pp73`` ABI) are dropped, and 26.11.2 is the last release that supports them. pip and uv on Python 3.11 resolve to ``autobahn==26.11.2`` automatically; pin it explicitly to stay on that line (#1963)
