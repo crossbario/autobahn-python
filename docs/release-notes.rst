@@ -8,6 +8,30 @@ Release Notes
 This page provides a high-level overview of important changes in each release.
 For detailed technical changes, see the :ref:`changelog <changelog>`.
 
+26.12.2
+-------
+
+**Release Type:** Stable release (fixes for the WebSocket opening handshake and WAMP-Cryptosign2)
+
+Highlights
+^^^^^^^^^^
+
+* **WebSocket opening handshake**: the HTTP header which is buffered is limited
+  to 64 KiB, and C1 control characters in the header are rejected. This applies
+  to servers and clients, on Twisted and asyncio.
+
+* **WAMP-Cryptosign2**: the client nonce is created when connecting.
+
+An update is recommended for all users. There are no changes to the API and to
+the dependencies.
+
+Release Links
+^^^^^^^^^^^^^
+
+* `PyPI Package <https://pypi.org/project/autobahn/26.12.2/>`__
+
+**Detailed Changes:** See :ref:`changelog` (26.12.2 section)
+
 26.12.1
 -------
 
@@ -22,7 +46,7 @@ Highlights
   labeled, structured transcript that covers both public keys, both nonces and
   the TLS channel binding. This structurally removes the pre-authentication
   signing-oracle issue of legacy WAMP-Cryptosign (advisory
-  GHSA-c6c2-36h5-gwm3, Low). It needs a router that supports ``cryptosign2``
+  GHSA-c6c2-36h5-gwm3, High). It needs a router that supports ``cryptosign2``
   (Crossbar.io 26.12.1 or later). Legacy ``cryptosign`` is unchanged and remains
   available for migration. See :ref:`wamp-cryptosign`.
 
