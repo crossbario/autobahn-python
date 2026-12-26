@@ -8,6 +8,7 @@ Changelog
 26.12.2
 -------
 
+* fix: the client nonce of WAMP-Cryptosign2 is now created when connecting, and not already in the constructor of ``AuthCryptoSign2`` (`#2117 <https://github.com/crossbario/autobahn-python/issues/2117>`_)
 * fix: reject C1 control characters (U+0080 to U+009F) in the HTTP header of the WebSocket opening handshake, like other control characters. The octets 0x80 to 0x9F are still accepted as part of other characters encoded in UTF-8 (`#2116 <https://github.com/crossbario/autobahn-python/issues/2116>`_)
 * fix: limit the size of the HTTP header which is buffered in the WebSocket opening handshake to 64 KiB (``WebSocketProtocol.MAX_HANDSHAKE_SIZE``). A server replies with HTTP status 431 to a larger request, and a client fails the connection. This is independent of the option ``openHandshakeTimeout`` (`#2115 <https://github.com/crossbario/autobahn-python/issues/2115>`_)
 
