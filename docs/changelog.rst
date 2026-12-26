@@ -5,6 +5,11 @@
 Changelog
 =========
 
+26.12.2
+-------
+
+* fix: limit the size of the HTTP header which is buffered in the WebSocket opening handshake to 64 KiB (``WebSocketProtocol.MAX_HANDSHAKE_SIZE``). A server replies with HTTP status 431 to a larger request, and a client fails the connection. This is independent of the option ``openHandshakeTimeout`` (`#2115 <https://github.com/crossbario/autobahn-python/issues/2115>`_)
+
 26.12.1
 -------
 

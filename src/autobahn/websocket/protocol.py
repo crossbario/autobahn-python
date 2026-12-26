@@ -500,6 +500,12 @@ class WebSocketProtocol(ObservableMixin):
     For synched/chopped writes, this is the reactor reentry delay in seconds.
     """
 
+    MAX_HANDSHAKE_SIZE = 65536
+    """
+    Maximum size in bytes of the HTTP request or response header received in the opening
+    handshake (or from an explicit proxy). The handshake is failed if the header is larger.
+    """
+
     MESSAGE_TYPE_TEXT = 1
     """
     WebSocket text message type (UTF-8 payload).
@@ -1465,6 +1471,7 @@ class WebSocketProtocol(ObservableMixin):
         elif self.state == WebSocketProtocol.STATE_CLOSED:
             # ignore any data received after WS was closed
             #
+            self.data = b""
             self.log.debug("received data in STATE_CLOSED")
 
         # should not arrive here (invalid state)
@@ -1485,6 +1492,15 @@ class WebSocketProtocol(ObservableMixin):
         Process WebSocket handshake.
         """
         raise Exception("must implement handshake (client or server) in derived class")
+
+    def _handshake_too_large(self, end_of_header: int) -> bool:
+        """
+        Check the size of the HTTP header received (so far) in the opening handshake.
+
+        :param end_of_header: Position of the end of the header, or -1 if not yet received.
+        """
+        size = end_of_header + 4 if end_of_header >= 0 else len(self.data)
+        return size > self.MAX_HANDSHAKE_SIZE
 
     def _trigger(self) -> None:
         """
@@ -2993,6 +3009,11 @@ class WebSocketServerProtocol(WebSocketProtocol):
         # only proceed when we have fully received the HTTP request line and all headers
         #
         end_of_header = self.data.find(b"\x0d\x0a\x0d\x0a")
+        if self._handshake_too_large(end_of_header):
+            return self.failHandshake(
+                "HTTP request header too large", 431
+            )
+
         if end_of_header >= 0:
             self.log.debug(
                 "{func} found end of HTTP request header at byte {end_of_header}",
@@ -4051,6 +4072,9 @@ class WebSocketClientProtocol(WebSocketProtocol):
         # only proceed when we have fully received the HTTP request line and all headers
         #
         end_of_header = self.data.find(b"\x0d\x0a\x0d\x0a")
+        if self._handshake_too_large(end_of_header):
+            return self.failProxyConnect("HTTP response header too large")
+
         if end_of_header >= 0:
             http_response_data = self.data[: end_of_header + 4]
             self.log.debug(
@@ -4282,6 +4306,9 @@ class WebSocketClientProtocol(WebSocketProtocol):
         # only proceed when we have fully received the HTTP request line and all headers
         #
         end_of_header = self.data.find(b"\x0d\x0a\x0d\x0a")
+        if self._handshake_too_large(end_of_header):
+            return self.failHandshake("HTTP response header too large")
+
         if end_of_header >= 0:
             self.http_response_data: bytes = self.data[: end_of_header + 4]
             self.log.debug(
