@@ -286,6 +286,24 @@ _HTTP_FIELD_VALUE_INVALID = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")
 _HTTP_START_LINE_INVALID = re.compile(r"[\x00-\x1f\x7f]")
 
 
+# C1 control characters, including NEL (U+0085), which e.g. str.splitlines() takes for a line end
+_HTTP_C1_CONTROL = re.compile(r"[\x80-\x9f]")
+
+
+def _has_c1_control(value: str) -> bool:
+    """
+    Check for C1 control characters in a part of a HTTP header (decoded as ISO-8859-1).
+
+    The octets 0x80-0x9F are also part of many characters encoded in UTF-8 (e.g. in a cookie),
+    which are fine. So look at the characters if the value is valid UTF-8, and at the octets if not.
+    """
+    try:
+        value = value.encode("iso-8859-1").decode("utf8")
+    except UnicodeDecodeError:
+        pass
+    return _HTTP_C1_CONTROL.search(value) is not None
+
+
 def parseHttpHeader(data: bytes) -> tuple[str, dict[str, str], dict[str, int]]:
     """
     Parses the beginning of a HTTP request or response header (the data up to and
@@ -302,7 +320,9 @@ def parseHttpHeader(data: bytes) -> tuple[str, dict[str, str], dict[str, int]]:
     - a header line must have a field name that is a token, followed directly
       (without whitespace) by a colon;
     - the field value may contain VCHAR, obs-text (0x80-0xFF), SP and HTAB only;
-    - the status line must not contain any control characters.
+    - the status line must not contain any control characters;
+    - neither may contain C1 control characters (0x80-0x9F, or encoded in UTF-8),
+      while these octets are fine as part of other characters encoded in UTF-8.
 
     Note: RFC 9112 section 2.2 allows a recipient to accept a bare LF as a line
     terminator. We deliberately do not: a front proxy that does not split on a
@@ -336,7 +356,7 @@ def parseHttpHeader(data: bytes) -> tuple[str, dict[str, str], dict[str, int]]:
     raw = text.split("\r\n")
 
     http_status_line = raw[0]
-    if _HTTP_START_LINE_INVALID.search(http_status_line):
+    if _HTTP_START_LINE_INVALID.search(http_status_line) or _has_c1_control(http_status_line):
         raise ValueError("invalid character in HTTP status line")
     http_status_line = http_status_line.strip(" ")
 
@@ -354,7 +374,7 @@ def parseHttpHeader(data: bytes) -> tuple[str, dict[str, str], dict[str, int]]:
         # strip optional whitespace (OWS = SP / HTAB) only: str.strip() would
         # also strip obs-text such as NEL or NBSP
         value = h[i + 1 :].strip(" \t")
-        if _HTTP_FIELD_VALUE_INVALID.search(value):
+        if _HTTP_FIELD_VALUE_INVALID.search(value) or _has_c1_control(value):
             raise ValueError("invalid character in HTTP header field value")
 
         # HTTP header keys are case-insensitive
