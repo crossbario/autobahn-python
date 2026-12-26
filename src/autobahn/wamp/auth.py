@@ -286,8 +286,8 @@ class AuthCryptoSign2:
 
         # MANDATORY client nonce (32 bytes). SECURITY-CRITICAL (cryptosign2 D5):
         # n_c is what neutralizes the router's own signing step against replay -
-        # it must never be made optional. Generated once here and reused when the
-        # transcript is rebuilt in on_challenge().
+        # it must never be made optional. Replaced for each connection in on_connect(),
+        # and reused when the transcript is rebuilt in on_challenge().
         self._nonce = os.urandom(32)
         authextra["nonce"] = binascii.b2a_hex(self._nonce).decode("ascii")
 
@@ -303,6 +303,11 @@ class AuthCryptoSign2:
         return self._args.get("authextra", dict())
 
     def on_connect(self, session):
+        # a fresh nonce for each connection: an authenticator object can be used again when
+        # the client reconnects
+        self._nonce = os.urandom(32)
+        self._args["authextra"]["nonce"] = binascii.b2a_hex(self._nonce).decode("ascii")
+
         # Resolve the channel-binding type by the negotiated TLS version before HELLO
         # is sent - identical to AuthCryptoSign.on_connect (tls-exporter on TLS 1.3,
         # tls-unique on TLS <= 1.2). The user only *requests* channel binding; autobahn

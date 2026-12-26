@@ -462,6 +462,19 @@ class TestAuthCryptoSign2(unittest.TestCase):
         challenge = self._challenge(auth)
         self.assertRaises(RuntimeError, auth.on_challenge, self._session(), challenge)
 
+    def test_fresh_nonce_for_each_connection(self):
+        # an authenticator which is used again after a reconnect must not accept the
+        # CHALLENGE of an earlier connection
+        auth = create_authenticator("cryptosign2", privkey=self.privkey_hex)
+        auth.on_connect(self._session())
+        nonce = auth.authextra["nonce"]
+        challenge = self._challenge(auth, channel_binding=None)
+        self._await(auth.on_challenge(self._session(), challenge))
+
+        auth.on_connect(self._session())
+        self.assertNotEqual(auth.authextra["nonce"], nonce)
+        self.assertRaises(RuntimeError, auth.on_challenge, self._session(), challenge)
+
     def test_channel_binding_type_mismatch_aborts(self):
         # client requested tls-exporter, router confirms none -> downgrade seam -> ABORT
         auth = create_authenticator(
