@@ -312,6 +312,40 @@ class ServerHandshakeTests(_ProtocolTestMixin, unittest.TestCase):
         self.protocol.processHandshake()
         self.assertEqual(self.protocol.peer, "tcp4:10.0.0.1:50000")
 
+    def test_max_size(self):
+        """
+        A request header is accepted up to the maximum size, however it is received.
+        """
+        limit = WebSocketProtocol.MAX_HANDSHAKE_SIZE
+        fill = limit - len(_request(b"X-Fill: "))
+        for extra, chunk in [(0, limit), (0, 1000), (1, limit + 1), (1, 1000)]:
+            self.tearDown()
+            self.setUp()
+            data = _request(b"X-Fill: " + b"a" * (fill + extra))
+            for i in range(0, len(data), chunk):
+                self.protocol._dataReceived(data[i : i + chunk])
+            if extra:
+                self.protocol.failHandshake.assert_called_with(
+                    "HTTP request header too large", 431
+                )
+            else:
+                self.assertEqual(len(data), limit)
+                self.assertFalse(self.protocol.failHandshake.called)
+                self.assertEqual(len(self.protocol.http_headers["x-fill"]), fill)
+
+    def test_incomplete_request_is_not_buffered(self):
+        """
+        The connection is closed, and what is still received is not kept.
+        """
+        del self.protocol.failHandshake
+        self.protocol.unregisterProducer = Mock()
+        self.protocol._closeConnection = Mock()
+        for _ in range(100):
+            self.protocol._dataReceived(b"a" * 65536)
+        self.assertEqual(self.protocol.state, WebSocketProtocol.STATE_CLOSED)
+        self.protocol._closeConnection.assert_called_once_with(False)
+        self.assertEqual(self.protocol.data, b"")
+
 
 class ClientHandshakeTests(_ProtocolTestMixin, unittest.TestCase):
     """
@@ -384,6 +418,14 @@ class ClientHandshakeTests(_ProtocolTestMixin, unittest.TestCase):
     def test_fail_obs_fold(self):
         self._assert_handshake_failed(b"\x0d\x0a ")
 
+    def test_max_size(self):
+        self.protocol._dataReceived(b"HTTP/1.1 101 Switching Protocols\r\nX-Fill: ")
+        self.assertFalse(self.protocol.failHandshake.called)
+        self.protocol._dataReceived(b"a" * WebSocketProtocol.MAX_HANDSHAKE_SIZE)
+        self.protocol.failHandshake.assert_called_once_with(
+            "HTTP response header too large"
+        )
+
 
 class ClientProxyConnectTests(_ProtocolTestMixin, unittest.TestCase):
     """
@@ -430,3 +472,11 @@ class ClientProxyConnectTests(_ProtocolTestMixin, unittest.TestCase):
 
     def test_fail_nul_in_value(self):
         self._assert_connect_failed(BAD_LINES["nul_in_value"])
+
+    def test_max_size(self):
+        self.protocol._dataReceived(b"HTTP/1.1 200 OK\r\nX-Fill: ")
+        self.assertFalse(self.protocol.failProxyConnect.called)
+        self.protocol._dataReceived(b"a" * WebSocketProtocol.MAX_HANDSHAKE_SIZE)
+        self.protocol.failProxyConnect.assert_called_once_with(
+            "HTTP response header too large"
+        )
