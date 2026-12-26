@@ -77,6 +77,9 @@ BAD_LINES = {
     "fs": b"X-Foo: a\x1c" + SMUGGLED,
     "gs": b"X-Foo: a\x1d" + SMUGGLED,
     "rs": b"X-Foo: a\x1e" + SMUGGLED,
+    "nel": b"X-Foo: a\x85" + SMUGGLED,
+    "nel_utf8": b"X-Foo: a\xc2\x85" + SMUGGLED,
+    "csi": b"X-Foo: a\x9b31m",
     "bare_cr": b"X-Foo: a\x0d" + SMUGGLED,
     # deliberately rejected, although RFC 9112 2.2 allows accepting it (see above)
     "bare_lf": b"X-Foo: a\x0a" + SMUGGLED,
@@ -149,16 +152,17 @@ class ParseHttpHeaderValidTests(unittest.TestCase):
         self.assertEqual(headers["x-foo"], "a, b")
         self.assertEqual(counts["x-foo"], 2)
 
-    def test_nel_does_not_split(self):
-        # 0x85 is obs-text, which RFC 9110 allows in a field value: it may be
-        # kept in the value or the block may be rejected, but it must never
-        # start a new header line
-        try:
-            _, headers, _ = parseHttpHeader(_request(b"X-Foo: a\x85" + SMUGGLED))
-        except Exception:
-            return
-        self.assertNotIn("x-forwarded-for", headers)
-        self.assertEqual(headers["x-foo"], "a\x85X-Forwarded-For: 6.6.6.6")
+    def test_utf8_in_value(self):
+        """
+        The octets 0x80-0x9F are fine as part of characters encoded in UTF-8.
+        """
+        for text in ["Straße", "Übergröße", "10 €", "Å", "Иван", "山田", "😀"]:
+            value = text.encode("utf8")
+            _, headers, _ = parseHttpHeader(_request(b"Cookie: name=" + value))
+            self.assertEqual(headers["cookie"], "name=" + value.decode("iso-8859-1"))
+            line = b"GET /" + value.replace(b" ", b"") + b" HTTP/1.1"
+            status, _, _ = parseHttpHeader(_request(request_line=line))
+            self.assertEqual(status, line.decode("iso-8859-1"))
 
 
 class ParseHttpHeaderInvalidTests(unittest.TestCase):
@@ -184,6 +188,20 @@ class ParseHttpHeaderInvalidTests(unittest.TestCase):
 
     def test_reject_rs(self):
         self._assert_rejected(_request(BAD_LINES["rs"]))
+
+    def test_reject_c1(self):
+        """
+        All C1 control characters are rejected, as octets and encoded in UTF-8.
+        """
+        for c in range(0x80, 0xA0):
+            for octets in [bytes([c]), chr(c).encode("utf8")]:
+                self._assert_rejected(_request(b"X-Foo: a" + octets + b"b"))
+                line = b"GET /" + octets + b" HTTP/1.1"
+                self._assert_rejected(_request(request_line=line))
+
+    def test_reject_nel(self):
+        self._assert_rejected(_request(BAD_LINES["nel"]))
+        self._assert_rejected(_request(BAD_LINES["nel_utf8"]))
 
     def test_reject_bare_cr(self):
         self._assert_rejected(_request(BAD_LINES["bare_cr"]))
@@ -307,10 +325,11 @@ class ServerHandshakeTests(_ProtocolTestMixin, unittest.TestCase):
     def test_fail_space_before_colon(self):
         self._assert_handshake_failed(BAD_LINES["space_before_colon"])
 
-    def test_nel_does_not_set_peer(self):
-        self.protocol.data = _request(b"X-Foo: a\x85" + SMUGGLED)
-        self.protocol.processHandshake()
-        self.assertEqual(self.protocol.peer, "tcp4:10.0.0.1:50000")
+    def test_fail_nel(self):
+        self._assert_handshake_failed(BAD_LINES["nel"])
+
+    def test_fail_csi(self):
+        self._assert_handshake_failed(BAD_LINES["csi"])
 
     def test_max_size(self):
         """
