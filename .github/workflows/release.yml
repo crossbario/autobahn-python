@@ -2039,13 +2039,16 @@ jobs:
           # Delete existing release if it exists (for nightly builds)
           gh release delete "$RELEASE_NAME" --repo "$GITHUB_REPOSITORY" --yes || true
 
-          # Set release title and discussion category based on type
+          # Set release title, discussion category and prerelease flag based on type.
+          # Without --prerelease, GitHub shows a nightly as the "Latest" release (#2133).
           if [ "$RELEASE_TYPE" = "stable" ]; then
             TITLE="Release $RELEASE_NAME"
             DISCUSSION_FLAG="--discussion-category ci-cd"
+            PRERELEASE_FLAG=""
           else
             TITLE="Nightly Build $RELEASE_NAME"
             DISCUSSION_FLAG=""
+            PRERELEASE_FLAG="--prerelease"
           fi
 
           # Create the release using rendered notes
@@ -2054,6 +2057,7 @@ jobs:
             --title "$TITLE" \
             --notes-file release-notes.md \
             $DISCUSSION_FLAG \
+            $PRERELEASE_FLAG \
             release-artifacts/*
 
           echo "✅ Release $RELEASE_NAME created successfully"
